@@ -1,18 +1,43 @@
-name: Backend tests
+name: Backend CI
 on:
   pull_request:
   push:
     branches: [main]
+
 permissions:
   contents: read
+
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: mvn --batch-mode test
+      - run: mvn --batch-mode verify
+      - name: Publish OCI build
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jar_name=$(mvn -q help:evaluate -Dexpression=project.build.finalName -DforceStdout -Dstyle.color=never)
+          cp "target/$jar_name.jar" "$RUNNER_TEMP/backend-$GITHUB_SHA.jar"
+          tag=oci-builds
+          gh release view "$tag" >/dev/null 2>&1 ||
+            gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "OCI builds" --notes "Recent verified main builds for OCI."
+          gh release upload "$tag" "$RUNNER_TEMP/backend-$GITHUB_SHA.jar" --clobber
+          gh release view "$tag" --json assets --jq '.assets | sort_by(.updatedAt) | reverse | .[5:] | .[].name' |
+            while IFS= read -r asset; do
+              gh release delete-asset "$tag" "$asset" --yes
+            done
+    concurrency:
+      group: backend-ci-${{ github.ref }}
+      cancel-in-progress: true

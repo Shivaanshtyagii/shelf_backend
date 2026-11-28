@@ -1,0 +1,12 @@
+[Unit]
+Description=Deploy the latest verified Shelf %i build
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/shelf/deploy-from-github.py %i
+TimeoutStartSec=8min
+UMask=0022
+PrivateTmp=yes
+ProtectHome=yes
