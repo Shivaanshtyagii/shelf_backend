@@ -28,6 +28,54 @@ class NeonProfileHttpTest extends TestcontainersConfig {
     @MockitoBean JwtConsumer verifier;
 
     @Test
+    void personalDetailsAreOptionalPrivateAndVersioned() throws Exception {
+        for (String token : new String[]{"owner", "other"}) {
+            var claims = new JwtClaims();
+            claims.setSubject(UUID.randomUUID().toString());
+            claims.setClaim("email", claims.getSubject() + "@example.invalid");
+            when(verifier.processToClaims(token)).thenReturn(claims);
+        }
+        var url = URI.create("http://localhost:" + port + "/api/account/profile");
+        var owner = HttpRequest.newBuilder(url).header("Authorization", "Bearer owner")
+                .header("Content-Type", "application/json");
+        var client = HttpClient.newHttpClient();
+        var body = HttpResponse.BodyHandlers.ofString();
+        assertThat(client.send(HttpRequest.newBuilder(url).GET().build(), body).statusCode()).isEqualTo(401);
+        var filled = """
+                {"profileVersion":0,"fullName":"  A Student  ","contactEmail":"test@example.org",
+                 "mobileNumber":"+919876543210","collegeName":"Sample University","course":"B.Tech",
+                 "specialisation":"CS","semester":4,"studyYear":2,"about":"I study computing."}
+                """;
+        var update = owner.PUT(HttpRequest.BodyPublishers.ofString(filled)).build();
+        var saved = client.send(update, body);
+        assertThat(saved.statusCode()).isEqualTo(200);
+        var mapper = JsonMapper.builder().build();
+        var result = mapper.readTree(saved.body());
+        var expected = mapper.readTree(filled).deepCopy();
+        var expectedProfile = (tools.jackson.databind.node.ObjectNode) expected;
+        expectedProfile.put("profileVersion", 1);
+        expectedProfile.put("fullName", "A Student");
+        assertThat(result).isEqualTo(expectedProfile);
+        assertThat(client.send(owner.GET().build(), body).body()).isEqualTo(saved.body());
+        assertThat(client.send(update, body).statusCode()).isEqualTo(409);
+        var other = HttpRequest.newBuilder(url).header("Authorization", "Bearer other").GET().build();
+        var otherProfile = mapper.readTree(client.send(other, body).body());
+        assertThat(otherProfile.path("fullName").asString("")).isEmpty();
+        assertThat(otherProfile.get("profileVersion").asInt()).isZero();
+        var invalid = owner.PUT(HttpRequest.BodyPublishers.ofString("""
+                {"profileVersion":1,"mobileNumber":"bad","semester":0}
+                """)).build();
+        assertThat(client.send(invalid, body).statusCode()).isEqualTo(400);
+        var clear = owner.PUT(HttpRequest.BodyPublishers.ofString("""
+                {"profileVersion":1}
+                """)).build();
+        var cleared = client.send(clear, body);
+        assertThat(cleared.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(cleared.body()).path("fullName").asString("")).isEmpty();
+        assertThat(mapper.readTree(cleared.body()).get("profileVersion").asInt()).isEqualTo(2);
+    }
+
+    @Test
     void verifiedClaimsProvisionOneProfileAcrossRequests() throws Exception {
         // Signature and audience checks are covered separately with a real Ed25519 key.
         var subject = UUID.randomUUID().toString();
