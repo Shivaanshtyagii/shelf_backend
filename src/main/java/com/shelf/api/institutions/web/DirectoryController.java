@@ -1,5 +1,7 @@
 package com.shelf.api.institutions.web;
 
+import com.shelf.api.institutions.domain.CatalogCollege;
+import com.shelf.api.institutions.domain.CatalogOffering;
 import com.shelf.api.institutions.domain.DirectoryRequest.Kind;
 import com.shelf.api.institutions.service.DirectoryService;
 import jakarta.validation.Valid;
@@ -65,4 +67,14 @@ class DirectoryController {
     record DirectorySubmissionRequest(@NotNull Kind kind, UUID institutionId,
                    @Size(max = 140) String name, @Size(max = 600) String detail) {}
     record DecisionRequest(boolean approved, @Size(max = 253) String verifiedValue) {}
+
+    @GetMapping("/catalog")
+    List<CatalogCollege> colleges(@RequestParam @Size(max = 200) String q) {
+        return directory.colleges(q);
+    }
+
+    @GetMapping("/catalog/{code}/offerings")
+    List<CatalogOffering> offerings(@PathVariable @Size(max = 20) String code) {
+        return directory.offerings(code);
+    }
 }

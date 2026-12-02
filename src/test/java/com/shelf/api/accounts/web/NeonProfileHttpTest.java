@@ -41,9 +41,25 @@ class NeonProfileHttpTest extends TestcontainersConfig {
         var client = HttpClient.newHttpClient();
         var body = HttpResponse.BodyHandlers.ofString();
         assertThat(client.send(HttpRequest.newBuilder(url).GET().build(), body).statusCode()).isEqualTo(401);
+        var lookup = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/institutions/catalog?q=DTU"))
+                .header("Authorization", "Bearer owner").GET().build();
+        assertThat(client.send(lookup, body).body()).contains("Delhi Technological University", "U-0098");
+        var json = JsonMapper.builder().build();
+        for (String query : new String[]{"svnit", "NIT Surat", "sardar vallabhbhai national institute of technology"}) {
+            var encoded = java.net.URLEncoder.encode(query, java.nio.charset.StandardCharsets.UTF_8);
+            var search = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/institutions/catalog?q=" + encoded))
+                    .header("Authorization", "Bearer owner").GET().build();
+            assertThat(json.readTree(client.send(search, body).body()).get(0).path("code").asString()).isEqualTo("U-0149");
+        }
+        var surat = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/institutions/catalog/U-0149/offerings"))
+                .header("Authorization", "Bearer owner").GET().build();
+        assertThat(client.send(surat, body).body()).contains("B.Tech", "Artificial Intelligence", "MBA", "Business Analytics");
+        var offerings = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/institutions/catalog/U-0098/offerings"))
+                .header("Authorization", "Bearer owner").GET().build();
+        assertThat(client.send(offerings, body).body()).contains("Software Engineering", "B.Tech");
         var filled = """
                 {"profileVersion":0,"fullName":"  A Student  ","contactEmail":"test@example.org",
-                 "mobileNumber":"+919876543210","collegeName":"Sample University","course":"B.Tech",
+                 "mobileNumber":"+919876543210","collegeName":"Delhi Technological University","collegeCode":"U-0098","course":"B.Tech",
                  "specialisation":"CS","semester":4,"studyYear":2,"about":"I study computing."}
                 """;
         var update = owner.PUT(HttpRequest.BodyPublishers.ofString(filled)).build();

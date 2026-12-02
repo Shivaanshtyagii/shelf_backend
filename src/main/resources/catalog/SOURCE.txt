@@ -1,0 +1,6 @@
+Institution names, districts, states and identifiers originate from the Ministry of Education AISHE directory (https://dashboard.aishe.gov.in/).
+Snapshot: https://github.com/arpitagarwala/indian-institutions-data/tree/1157a585fd330afd71406dfb39d6f532589b9d2a
+Derived from data/csv/all_institutions.csv. Only college, university and standalone rows with an AISHE code, location and a name fitting the profile field are included. Conflicting records for one identifier are omitted.
+
+Programme supplement: Joint Seat Allocation Authority seat matrix for academic year 2026-27, retrieved 2026-12-02. The institute index is https://josaa.admissions.nic.in/applicant/seatmatrix/instituteview.aspx. Matched institute names to unique AISHE names after ignoring case, whitespace and punctuation; unmatched institutions were omitted. Each offering stores the institute-specific source URL. This covers participating undergraduate and integrated programmes. DTU seed entries and IIT Bombay B.Des use the institute sources in V11.
+SVNIT postgraduate supplements use the institute academic section and its 2024-25 annual report; source URLs are stored with the offerings. Programme suggestions are a partial catalog.

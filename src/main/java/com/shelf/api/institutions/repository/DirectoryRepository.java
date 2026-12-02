@@ -1,5 +1,7 @@
 package com.shelf.api.institutions.repository;
 
+import com.shelf.api.institutions.domain.CatalogCollege;
+import com.shelf.api.institutions.domain.CatalogOffering;
 import com.shelf.api.institutions.domain.Course;
 import com.shelf.api.institutions.domain.DirectoryRequest.Kind;
 import com.shelf.api.institutions.domain.DirectoryRequest;
@@ -87,5 +89,32 @@ public class DirectoryRepository {
                 values (:member, :institution)
                 on conflict (member_id) do update set institution_id = excluded.institution_id, verified_at = now()
                 """).param("member", member).param("institution", institution).update();
+    }
+
+    public List<CatalogCollege> colleges(String query) {
+        String literal = query.toLowerCase(java.util.Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        return db.sql("""
+                with matches as (
+                    select code, case when lower(name) = :term then 0
+                                      when lower(name) like :prefix escape '!' then 1 else 2 end as priority
+                    from institutions.catalog_college where lower(name) like :pattern escape '!'
+                    union all
+                    select code, case when lower(alias) = :term then 0 else 1 end
+                    from institutions.catalog_alias where lower(alias) like :prefix escape '!'
+                )
+                select c.code, c.name, c.district, c.state
+                from (select code, min(priority) as priority from matches group by code) m
+                join institutions.catalog_college c on c.code = m.code
+                order by m.priority, c.name, c.code limit 12
+                """).param("pattern", (query.length() < 3 ? "" : "%") + literal + "%")
+                .param("prefix", literal + "%").param("term", query.toLowerCase(java.util.Locale.ROOT))
+                .query(CatalogCollege.class).list();
+    }
+
+    public List<CatalogOffering> offerings(String code) {
+        return db.sql("""
+                select degree, branch, alias from institutions.catalog_offering
+                where code = :code order by degree, branch
+                """).param("code", code).query(CatalogOffering.class).list();
     }
 }
