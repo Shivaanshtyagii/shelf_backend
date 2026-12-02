@@ -7,6 +7,7 @@ public record PersonalProfile(
         @Email @Size(max = 254) String contactEmail,
         @Pattern(regexp = "\\+[1-9][0-9]{6,14}", message = "Use a country code followed by digits.") String mobileNumber,
         @Size(max = 200) String collegeName,
+        @Pattern(regexp = "[CUS]-[0-9]+") @Size(max = 20) String collegeCode,
         @Size(max = 120) String course,
         @Size(max = 160) String specialisation,
         @Min(1) @Max(99) Integer semester,

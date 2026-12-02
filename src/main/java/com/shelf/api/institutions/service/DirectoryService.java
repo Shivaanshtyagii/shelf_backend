@@ -1,5 +1,7 @@
 package com.shelf.api.institutions.service;
 
+import com.shelf.api.institutions.domain.CatalogCollege;
+import com.shelf.api.institutions.domain.CatalogOffering;
 import com.shelf.api.accounts.api.Accounts;
 import com.shelf.api.common.error.DomainException;
 import com.shelf.api.institutions.api.Affiliations;
@@ -102,5 +104,14 @@ public class DirectoryService implements Affiliations {
             }
             case AFFILIATION -> directory.affiliate(request.memberId(), request.institutionId());
         }
+    }
+
+    public List<CatalogCollege> colleges(String query) {
+        String term = query.strip();
+        return term.length() < 2 ? List.of() : directory.colleges(term);
+    }
+
+    public List<CatalogOffering> offerings(String code) {
+        return directory.offerings(code);
     }
 }
