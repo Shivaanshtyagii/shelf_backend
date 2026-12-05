@@ -62,7 +62,14 @@ public class AssetService implements Assets {
         try {
             temp = Files.createTempFile("shelf-upload-", ".incoming");
             try (var output = Files.newOutputStream(temp)) {
-                source.transferTo(output);
+                var buffer = new byte[8192];
+                long received = 0;
+                for (int count; (count = source.read(buffer)) != -1;) {
+                    received += count;
+                    if (received > size) throw DomainException.badRequest("The file exceeds its declared size.");
+                    output.write(buffer, 0, count);
+                }
+                if (received != size) throw DomainException.badRequest("The upload is incomplete.");
             }
             scan(temp);
             if (kind == Kind.PHOTO) photo = Files.createTempFile("shelf-photo-", ".image");
@@ -134,11 +141,16 @@ public class AssetService implements Assets {
     }
 
     @Override
-    public URI download(UUID id) {
+    public URI download(UUID id) { return readLink(id, false); }
+
+    @Override
+    public URI view(UUID id) { return readLink(id, true); }
+
+    private URI readLink(UUID id, boolean inline) {
         if (!configured()) throw DomainException.unavailable("Cloud downloads are disabled.");
         var asset = files.byId(id).orElseThrow(() -> DomainException.missing("The attachment is unavailable."));
         try {
-            return storage.link(asset.storageKey());
+            return inline ? storage.inlineLink(asset.storageKey()) : storage.link(asset.storageKey());
         } catch (IOException ex) {
             throw DomainException.unavailable("Cloud storage is temporarily unavailable.");
         }

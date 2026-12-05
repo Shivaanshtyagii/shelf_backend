@@ -31,7 +31,7 @@ class SessionSecurityConfiguration {
         return http
                 .securityContext(context -> context.securityContextRepository(repository))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/explore", "/api/institutions",
+                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/explore", "/api/explore/*/preview", "/api/institutions",
                                 "/api/institutions/*/courses", "/api/auth/providers", "/api/capabilities", "/api/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
                                 "/api/auth/verify", "/api/auth/resend", "/api/auth/reset-request",

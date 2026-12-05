@@ -15,7 +15,7 @@ import java.util.UUID;
 @Repository
 public class ListingRepository {
     private static final String COLUMNS = """
-            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at
+            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count
             """;
     private final JdbcClient db;
 
@@ -54,6 +54,19 @@ public class ListingRepository {
                 .param("id", id).query(Listing.class).optional();
     }
 
+    public Optional<Listing> withAttachment(UUID asset) {
+        return db.sql("select " + COLUMNS + " from listings.listing where asset_id = :asset and status <> 'ARCHIVED'")
+                .param("asset", asset).query(Listing.class).optional();
+    }
+
+    public List<Listing> minePage(UUID owner, boolean drafts, int page) {
+        String statuses = drafts ? "('DRAFT','REJECTED','ARCHIVED')" : "('APPROVED','PENDING')";
+        String activity = drafts ? "created_at" : "coalesce(published_at, created_at)";
+        return db.sql("select " + COLUMNS + " from listings.listing where owner_id = :owner and status in " + statuses
+                        + " order by " + activity + " desc, id limit 21 offset :offset")
+                .param("owner", owner).param("offset", page * 20).query(Listing.class).list();
+    }
+
     public List<Listing> mine(UUID owner) {
         return db.sql("select " + COLUMNS + " from listings.listing where owner_id = :owner order by created_at desc limit 100")
                 .param("owner", owner).query(Listing.class).list();
@@ -66,8 +79,8 @@ public class ListingRepository {
 
     public void insert(Listing listing) {
         values(db.sql("""
-                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id)
-                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset)
+                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count)
+                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count)
                 """), listing).update();
     }
 
@@ -75,9 +88,27 @@ public class ListingRepository {
         values(db.sql("""
                 update listings.listing set scope = :scope, institution_id = :college, title = :title,
                     description = :description, subject = :subject, price_minor = :price, asset_id = :asset,
-                    status = 'DRAFT', revision = revision + 1
+                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, status = 'DRAFT', revision = revision + 1
                 where id = :id and owner_id = :owner
                 """), listing).update();
+    }
+
+    public void delete(UUID id, UUID owner) {
+        db.sql("delete from listings.listing where id = :id and owner_id = :owner")
+                .param("id", id).param("owner", owner).update();
+    }
+
+    public List<UUID> photos(UUID id) {
+        return db.sql("select asset_id from listings.listing_photo where listing_id = :id order by position")
+                .param("id", id).query(UUID.class).list();
+    }
+
+    public void replacePhotos(UUID id, List<UUID> photos) {
+        db.sql("delete from listings.listing_photo where listing_id = :id").param("id", id).update();
+        for (int index = 0; index < photos.size(); index++) {
+            db.sql("insert into listings.listing_photo(listing_id, position, asset_id) values (:id, :position, :asset)")
+                    .param("id", id).param("position", index + 1).param("asset", photos.get(index)).update();
+        }
     }
 
     public Listing transition(UUID id, Status status) {
@@ -91,6 +122,7 @@ public class ListingRepository {
     private JdbcClient.StatementSpec values(JdbcClient.StatementSpec statement, Listing listing) {
         return statement.param("id", listing.id()).param("owner", listing.ownerId()).param("scope", listing.scope().name())
                 .param("college", listing.institutionId()).param("title", listing.title()).param("description", listing.description())
-                .param("subject", listing.subject()).param("price", listing.priceMinor()).param("asset", listing.assetId());
+                .param("subject", listing.subject()).param("price", listing.priceMinor()).param("asset", listing.assetId())
+                .param("location", listing.pickupLocation()).param("place", listing.pickupPlaceId()).param("count", listing.extraPhotoCount());
     }
 }

@@ -4,7 +4,6 @@ import com.shelf.api.accounts.api.Accounts;
 import com.shelf.api.common.error.DomainException;
 import com.shelf.api.listings.api.Listing;
 import com.shelf.api.listings.api.ListingAccess;
-import com.shelf.api.listings.api.SellerReview;
 import com.shelf.api.moderation.domain.ModerationActivity;
 import com.shelf.api.moderation.domain.ModerationDecision;
 import com.shelf.api.moderation.domain.ModerationQueue;
@@ -20,21 +19,19 @@ import java.util.UUID;
 public class ModerationService {
     private final ModerationRepository moderation;
     private final ListingAccess listings;
-    private final SellerReview sellers;
     private final Accounts accounts;
 
-    ModerationService(Accounts accounts, ModerationRepository moderation, ListingAccess listings, SellerReview sellers) {
+    ModerationService(Accounts accounts, ModerationRepository moderation, ListingAccess listings) {
         this.accounts = accounts;
         this.moderation = moderation;
         this.listings = listings;
-        this.sellers = sellers;
     }
 
     public ModerationQueue queue(Principal principal) {
         accounts.moderator(principal);
         var reports = moderation.pendingReports();
         var appeals = moderation.pendingAppeals();
-        return new ModerationQueue(listings.queue(), sellers.sellerQueue(), reports, appeals);
+        return new ModerationQueue(listings.queue(), reports, appeals);
     }
 
     @Transactional
@@ -49,13 +46,6 @@ public class ModerationService {
         var moderator = accounts.moderator(principal).id();
         var listing = listings.takeDown(id);
         moderation.insertDecision("LISTING", id, listing.revision(), moderator, "ARCHIVED", reason.strip());
-    }
-
-    @Transactional
-    public void decideSeller(UUID id, Principal principal, boolean approved, String reason) {
-        var moderator = accounts.moderator(principal).id();
-        sellers.decideSeller(id, approved);
-        moderation.insertDecision("SELLER", id, null, moderator, approved ? "APPROVED" : "REJECTED", reason.strip());
     }
 
     public List<ModerationDecision> history(UUID listing, Principal principal) {

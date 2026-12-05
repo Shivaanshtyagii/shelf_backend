@@ -23,15 +23,7 @@ public class AssetRepository {
 
     @Transactional
     public boolean reserve(UUID id, UUID owner, String key, String media, long size, Kind kind) {
-        db.sql("select id from assets.quota where id for update").query(Boolean.class).single();
-        var bytes = db.sql("""
-                select coalesce(sum(byte_size), 0) as total,
-                       coalesce(sum(byte_size) filter (where owner_id = :owner), 0) as owner
-                from assets.file
-                """).param("owner", owner).query(Usage.class).single();
-        if (bytes.total() + size > properties.accountBytes() || bytes.owner() + size > properties.userBytes()) {
-            return false;
-        }
+        if (!fitsQuota(owner, size)) return false;
         db.sql("""
                 insert into assets.file(id, owner_id, storage_key, media_type, byte_size, kind, state)
                 values (:id, :owner, :key, :media, :size, :kind, 'UPLOADING')
@@ -40,9 +32,35 @@ public class AssetRepository {
         return true;
     }
 
+    private boolean fitsQuota(UUID owner, long size) {
+        db.sql("select id from assets.quota where id for update").query(Boolean.class).single();
+        var bytes = db.sql("""
+                select coalesce(sum(byte_size + derived_bytes), 0) as total,
+                       coalesce(sum(byte_size + derived_bytes) filter (where owner_id = :owner), 0) as owner
+                from assets.file
+                """).param("owner", owner).query(Usage.class).single();
+        return bytes.total() + size <= properties.accountBytes() && bytes.owner() + size <= properties.userBytes();
+    }
+
+    @Transactional
+    public boolean publish(UUID id, UUID owner, long derivedBytes) {
+        if (!fitsQuota(owner, derivedBytes)) return false;
+        db.sql("update assets.file set state = 'CLEAN', derived_bytes = :bytes, created_at = now() where id = :id")
+                .param("id", id).param("bytes", derivedBytes).update();
+        return true;
+    }
+
+    @Transactional
     public void finish(UUID id, boolean uploaded) {
         db.sql("update assets.file set state = :state where id = :id and state = 'UPLOADING'")
                 .param("state", uploaded ? "CLEAN" : "PURGING").param("id", id).update();
+        if (uploaded) {
+            db.sql("""
+                    insert into assets.document(id, document_type, upload_status, primary_storage_key, total_size_bytes)
+                    select id, 'PDF', 'UPLOADED', storage_key, byte_size from assets.file
+                    where id = :id and kind = 'PDF' and state = 'CLEAN' on conflict do nothing
+                    """).param("id", id).update();
+        }
     }
 
     public boolean claim(UUID id, UUID owner, Kind kind) {
@@ -69,7 +87,8 @@ public class AssetRepository {
         return db.sql("""
                 update assets.file set state = 'PURGING' where id in (
                     select id from assets.file
-                    where not claimed and (state = 'PURGING' or created_at < now() - interval '24 hours')
+                    where not claimed and not exists (select 1 from assets.document d where d.id = file.id)
+                      and (state = 'PURGING' or created_at < now() - interval '24 hours')
                     order by created_at limit 50 for update skip locked
                 ) returning id, owner_id, storage_key, media_type, byte_size, kind
                 """).query(StoredAsset.class).list();

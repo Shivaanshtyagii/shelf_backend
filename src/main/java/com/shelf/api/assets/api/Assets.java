@@ -10,5 +10,6 @@ public interface Assets {
     void claim(UUID assetId, UUID owner, Kind kind);
     void release(UUID assetId, UUID owner);
     void requireClean(UUID assetId, UUID owner, Kind kind);
+    URI view(UUID assetId);
     URI download(UUID assetId);
 }

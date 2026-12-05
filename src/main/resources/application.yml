@@ -1,4 +1,8 @@
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 3
   web:
     error:
       include-message: never
@@ -55,4 +59,4 @@ shelf:
     clamav-host: ${SHELF_CLAMAV_HOST:}
     clamav-port: ${SHELF_CLAMAV_PORT:3310}
     account-bytes: ${SHELF_ACCOUNT_ASSET_BYTES:8000000000}
-    user-bytes: ${SHELF_USER_ASSET_BYTES:100000000}
+    user-bytes: ${SHELF_USER_ASSET_BYTES:536870912}

@@ -21,7 +21,7 @@ class ClamAvScanner implements MalwareScanner {
     public boolean clean(Path file) throws IOException {
         try (var socket = new Socket()) {
             socket.connect(new InetSocketAddress(properties.clamavHost(), properties.clamavPort()), 3000);
-            socket.setSoTimeout(20000);
+            socket.setSoTimeout((int) java.time.Duration.ofMinutes(3).toMillis());
             var output = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
             output.write("zINSTREAM\0".getBytes(StandardCharsets.US_ASCII));
             try (var fileStream = Files.newInputStream(file)) {

@@ -9,7 +9,7 @@ import java.util.UUID;
 record QueueResponse(List<ListingResponse> listings, List<UUID> sellers, List<ReportResponse> reports,
         List<AppealResponse> appeals) {
     static QueueResponse from(ModerationQueue row) {
-        return new QueueResponse(row.listings().stream().map(ListingResponse::from).toList(), row.sellers(),
+        return new QueueResponse(row.listings().stream().map(ListingResponse::from).toList(), List.of(),
                 row.reports().stream().map(ReportResponse::from).toList(),
                 row.appeals().stream().map(AppealResponse::from).toList());
     }

@@ -39,11 +39,6 @@ class ModerationController {
         moderation.takeDown(id, principal, input.reason());
     }
 
-    @PostMapping("/sellers/{id}")
-    void decideSeller(Principal principal, @PathVariable UUID id, @Valid @RequestBody DecisionRequest input) {
-        moderation.decideSeller(id, principal, input.accepted(), input.reason());
-    }
-
     @PostMapping("/listings/{id}/reports")
     void report(Principal principal, @PathVariable UUID id, @Valid @RequestBody ReasonRequest input) {
         moderation.report(id, principal, input.reason());
