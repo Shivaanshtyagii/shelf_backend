@@ -113,11 +113,18 @@ public class AccountService implements Accounts {
         return member;
     }
 
+    @Override
+    public void replacePhoto(Member member, UUID photo) {
+        if (!accounts.replacePhoto(member.id(), member.photoAssetId(), photo)) {
+            throw DomainException.conflict("Your profile photo changed. Reload and try again.");
+        }
+    }
+
     public Member updateProfile(Principal principal, String name) {
         var member = current(principal);
         accounts.updateDisplayName(member.id(), name.strip());
         if (principal instanceof Authentication auth && auth.getPrincipal() instanceof Member) {
-            return new Member(member.id(), member.email(), name.strip(), member.verified(), member.role());
+            return new Member(member.id(), member.email(), name.strip(), member.verified(), member.role(), member.photoAssetId());
         }
         return current(principal);
     }
