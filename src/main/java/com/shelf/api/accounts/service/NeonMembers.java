@@ -30,6 +30,6 @@ public class NeonMembers {
         if (!member.email().equals(email)) {
             throw DomainException.conflict("Your sign-in email changed. Contact Shelf to update your account.");
         }
-        return new Member(member.id(), member.email(), member.displayName(), verified, member.role());
+        return new Member(member.id(), member.email(), member.displayName(), verified, member.role(), member.photoAssetId());
     }
 }

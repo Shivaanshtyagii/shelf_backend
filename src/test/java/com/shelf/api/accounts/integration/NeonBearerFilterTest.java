@@ -27,7 +27,7 @@ class NeonBearerFilterTest {
     void authenticatesSignedSubjectAndIgnoresProviderRole() throws Exception {
         var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         var members = mock(NeonMembers.class);
-        var member = new Member(UUID.randomUUID(), EMAIL, "Student", true, "MEMBER");
+        var member = new Member(UUID.randomUUID(), EMAIL, "Student", true, "MEMBER", null);
         when(members.resolve("subject-1", EMAIL, "Student", true)).thenReturn(member);
         var filter = new NeonBearerFilter(verifier(keys.getPublic()), members, mock(SecurityErrors.class));
         var claims = claims(ORIGIN, ORIGIN);

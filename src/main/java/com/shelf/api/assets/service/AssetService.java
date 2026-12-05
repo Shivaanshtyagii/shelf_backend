@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -138,6 +139,22 @@ public class AssetService implements Assets {
         if (id == null || files.byId(id).filter(asset -> asset.ownerId().equals(owner) && asset.kind() == kind).isEmpty()) {
             throw DomainException.conflict("A clean, private attachment is required.");
         }
+    }
+
+    @Transactional
+    public void setProfilePhoto(Principal principal, UUID id) {
+        var member = accounts.verified(principal);
+        if (id.equals(member.photoAssetId())) return;
+        claim(id, member.id(), Kind.PHOTO);
+        accounts.replacePhoto(member, id);
+        release(member.photoAssetId(), member.id());
+    }
+
+    public URI profilePhoto(Principal principal, UUID id) {
+        if (!id.equals(accounts.current(principal).photoAssetId())) {
+            throw DomainException.missing("Profile photo unavailable.");
+        }
+        return view(id);
     }
 
     @Override

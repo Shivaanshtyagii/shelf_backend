@@ -73,6 +73,31 @@ class DocumentUploadHttpTest extends HttpTestSupport {
     }
 
     @Test
+    void onlyTheOwnerCanSetAndReadTheirSavedProfilePhoto() throws Exception {
+        var stranger = member("other-member", collegeB).browser();
+        var path = "/account/profile/photo";
+        when(storage.inlineLink(anyString())).thenAnswer(i -> URI.create("https://storage.invalid/" + i.getArgument(0)));
+        UUID previous = null;
+        for (int i = 0; i < 2; i++) {
+            var photo = UUID.randomUUID();
+            assertThat(assets.reserve(photo, ownerId, "assets/" + photo, "image/png", 64, Kind.PHOTO)).isTrue();
+            assets.finish(photo, true);
+            var request = Map.of("assetId", photo);
+            assertThat(stranger.put(path, request).statusCode()).isEqualTo(400);
+            assertThat(owner.put(path, request).statusCode()).isEqualTo(204);
+            assertThat(owner.put(path, request).statusCode()).isEqualTo(204);
+            assertThat(JSON.readTree(owner.get("/auth/me").body()).get("photoAssetId").asText()).isEqualTo(photo.toString());
+            assertThat(stranger.get(path + "/" + photo).statusCode()).isEqualTo(404);
+            assertThat(owner.get(path + "/" + photo).headers().firstValue("Location")).contains("https://storage.invalid/assets/" + photo);
+            if (previous != null) {
+                assertThat(owner.get(path + "/" + previous).statusCode()).isEqualTo(404);
+                assertThat(assets.claim(previous, ownerId, Kind.PHOTO)).isTrue();
+            }
+            previous = photo;
+        }
+    }
+
+    @Test
     void verifiesDirectPdfThenPublishesAuthorizedOriginalAndPreview() throws Exception {
         byte[] pdf = pdf(8);
         String id = start("PDF", List.of(file("application/pdf", pdf.length)));

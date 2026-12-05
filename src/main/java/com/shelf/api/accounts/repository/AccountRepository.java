@@ -45,13 +45,13 @@ public class AccountRepository {
 
     public Optional<Member> memberForSession(UUID id, int version) {
         return db.sql("""
-                select id, email, display_name, verified, role from accounts.member
+                select id, email, display_name, verified, role, photo_asset_id from accounts.member
                 where id = :id and credential_version = :version
                 """).param("id", id).param("version", version).query(Member.class).optional();
     }
 
     public Optional<Member> neonMember(String subject) {
-        return db.sql("select id, email, display_name, verified, role from accounts.member where neon_subject = :subject")
+        return db.sql("select id, email, display_name, verified, role, photo_asset_id from accounts.member where neon_subject = :subject")
                 .param("subject", subject).query(Member.class).optional();
     }
 
@@ -62,6 +62,13 @@ public class AccountRepository {
                 on conflict do nothing
                 """).param("id", id).param("subject", subject).param("email", email).param("name", name)
                 .update();
+    }
+
+    public boolean replacePhoto(UUID member, UUID previous, UUID photo) {
+        return db.sql("""
+                update accounts.member set photo_asset_id = :photo
+                where id = :member and photo_asset_id is not distinct from cast(:previous as uuid)
+                """).param("member", member).param("previous", previous).param("photo", photo).update() == 1;
     }
 
     public void updateDisplayName(UUID member, String name) {
