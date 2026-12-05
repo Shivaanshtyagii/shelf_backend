@@ -3,6 +3,8 @@ package com.shelf.api.listings.service;
 import com.shelf.api.accounts.api.Accounts;
 import com.shelf.api.accounts.api.Member;
 import com.shelf.api.assets.api.Assets;
+import com.shelf.api.assets.api.Documents;
+import com.shelf.api.assets.api.DocumentView;
 import com.shelf.api.common.error.DomainException;
 import com.shelf.api.institutions.api.Affiliations;
 import com.shelf.api.listings.api.Listing;
@@ -28,15 +30,15 @@ public class ListingService implements ListingAccess {
     private final ListingRepository listings;
     private final Affiliations affiliations;
     private final Assets assets;
-    private final SellerService sellers;
+    private final Documents documents;
     private final Accounts accounts;
 
-    ListingService(Accounts accounts, ListingRepository listings, Affiliations affiliations, Assets assets, SellerService sellers) {
+    ListingService(Accounts accounts, ListingRepository listings, Affiliations affiliations, Assets assets, Documents documents) {
         this.accounts = accounts;
         this.listings = listings;
         this.affiliations = affiliations;
         this.assets = assets;
-        this.sellers = sellers;
+        this.documents = documents;
     }
 
     public ListingPageResponse campus(Scope scope, Principal principal, ListingSearch query) {
@@ -55,6 +57,10 @@ public class ListingService implements ListingAccess {
                 results.size() > query.size());
     }
 
+    public List<Listing> minePage(Principal principal, boolean drafts, int page) {
+        return listings.minePage(accounts.current(principal).id(), drafts, page);
+    }
+
     public List<Listing> mine(Principal principal) {
         var owner = accounts.current(principal).id();
         return listings.mine(owner);
@@ -71,9 +77,23 @@ public class ListingService implements ListingAccess {
             throw DomainException.conflict("This draft has changed. Reload and try again.");
         }
         var college = input.scope() == Scope.EXPLORE ? null : affiliations.requireInstitution(owner);
-        if (input.scope() != Scope.CAMPUS_MARKETPLACE && input.priceMinor() != 0) {
-            throw DomainException.badRequest("Academic resources use free access during the pilot.");
+        boolean physical = input.scope() == Scope.CAMPUS_MARKETPLACE;
+        String subject = input.subject() == null ? "" : input.subject().strip();
+        if (subject.isEmpty()) {
+            if (!physical) throw DomainException.badRequest("Enter a subject for the notes.");
+            subject = "Marketplace";
         }
+        String location = physical && input.pickupLocation() != null ? input.pickupLocation().strip() : null;
+        var oldPhotos = previous != null && previous.extraPhotoCount() > 0 ? listings.photos(id) : List.<UUID>of();
+        var photos = input.extraPhotoIds();
+        if (photos == null) {
+            photos = physical && previous != null && Objects.equals(previous.assetId(), input.assetId()) ? oldPhotos : List.of();
+        }
+        if (!photos.isEmpty() && (!physical || input.assetId() == null || photos.contains(input.assetId())
+                || photos.stream().distinct().count() != photos.size())) {
+            throw DomainException.badRequest("Choose distinct product photos and a cover photo.");
+        }
+        if (input.publish()) requirePublicationDetails(input.scope(), input.assetId(), location);
 
         var previousAsset = previous == null ? null : previous.assetId();
         if (input.assetId() != null && Objects.equals(previousAsset, input.assetId())) {
@@ -82,12 +102,36 @@ public class ListingService implements ListingAccess {
             if (input.assetId() != null) assets.claim(input.assetId(), owner, kind(input.scope()));
             assets.release(previousAsset, owner);
         }
+        for (var photo : oldPhotos) if (!photos.contains(photo)) assets.release(photo, owner);
+        for (var photo : photos) if (!oldPhotos.contains(photo)) assets.claim(photo, owner, Assets.Kind.PHOTO);
         var listing = new Listing(id == null ? UUID.randomUUID() : id, owner, input.scope(), college,
-                input.title().strip(), input.description().strip(), input.subject().strip(), input.priceMinor(),
-                input.assetId(), Status.DRAFT, 1, null);
+                input.title().strip(), input.description().strip(), subject, input.priceMinor(),
+                input.assetId(), Status.DRAFT, 1, null, location, physical && location != null && !location.isBlank() ? input.pickupPlaceId() : null, photos.size());
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
+        if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);
+        if (input.publish()) return listings.transition(listing.id(), Status.APPROVED);
         return ownerListing(listing.id(), owner, false);
+    }
+
+    @Transactional
+    public Listing publishDraft(UUID id, Principal principal, int revision) {
+        var owner = accounts.verified(principal).id();
+        var draft = ownerListing(id, owner, true);
+        if (draft.status() != Status.DRAFT || draft.revision() != revision) {
+            throw DomainException.conflict("This draft has changed. Refresh My Stuff before publishing.");
+        }
+        requireAffiliation(draft);
+        requirePublicationDetails(draft.scope(), draft.assetId(), draft.pickupLocation());
+        assets.requireClean(draft.assetId(), owner, kind(draft.scope()));
+        return listings.transition(id, Status.APPROVED);
+    }
+
+    private void requirePublicationDetails(Scope scope, UUID attachment, String location) {
+        if (attachment == null) throw DomainException.badRequest("Add an attachment before publishing.");
+        if (scope == Scope.CAMPUS_MARKETPLACE && (location == null || location.isBlank())) {
+            throw DomainException.badRequest("Enter a pickup location.");
+        }
     }
 
     @Transactional
@@ -97,7 +141,6 @@ public class ListingService implements ListingAccess {
         if (listing.status() != Status.DRAFT || listing.revision() != revision) {
             throw DomainException.conflict("Save the latest draft before submitting.");
         }
-        sellers.requireApproved(owner);
         requireAffiliation(listing);
         assets.requireClean(listing.assetId(), owner, kind(listing.scope()));
         return listings.transition(id, Status.PENDING);
@@ -109,8 +152,16 @@ public class ListingService implements ListingAccess {
         var listing = ownerListing(id, owner, true);
         if (listing.status() == Status.ARCHIVED) return listing;
         var archived = listings.transition(id, Status.ARCHIVED);
-        assets.release(listing.assetId(), owner);
+        releaseAttachments(listing);
         return archived;
+    }
+
+    @Transactional
+    public void delete(UUID id, Principal principal) {
+        var owner = accounts.current(principal).id();
+        var listing = ownerListing(id, owner, true);
+        if (listing.status() != Status.ARCHIVED) releaseAttachments(listing);
+        listings.delete(id, owner);
     }
 
     public Listing myListing(UUID id, Principal principal) {
@@ -122,22 +173,61 @@ public class ListingService implements ListingAccess {
 
     @Override
     public Listing visible(UUID id, Member member) {
-        var listing = listings.find(id, false).filter(row -> row.status() == Status.APPROVED)
-                .orElseThrow(() -> DomainException.missing("Listing unavailable."));
+        var listing = listings.find(id, false).orElseThrow(() -> DomainException.missing("Listing unavailable."));
+        requireVisible(listing, member);
+        return listing;
+    }
+
+    private void requireVisible(Listing listing, Member member) {
+        if (listing.status() != Status.APPROVED) throw DomainException.missing("Listing unavailable.");
         if (listing.scope() != Scope.EXPLORE && (!member.verified()
                 || !affiliations.verifiedInstitution(member.id()).filter(listing.institutionId()::equals).isPresent())) {
             throw DomainException.missing("Listing unavailable.");
         }
-        return listing;
     }
 
-    public URI attachment(UUID id, Principal principal) {
+    public URI attachment(UUID id, Principal principal, int photo, boolean inline) {
         var member = accounts.verified(principal);
         var listing = listings.find(id, false).orElseThrow(() -> DomainException.missing("Listing unavailable."));
+        authorizeAttachment(listing, member);
+        if (photo > listing.extraPhotoCount()) throw DomainException.missing("Photo unavailable.");
+        var asset = photo == 0 ? listing.assetId() : listings.photos(id).get(photo - 1);
+        return inline ? assets.view(asset) : assets.download(asset);
+    }
+
+    public URI explorePreview(UUID id, boolean cover) {
+        var listing = listings.find(id, false)
+                .filter(row -> row.scope() == Scope.EXPLORE && row.status() == Status.APPROVED)
+                .orElseThrow(() -> DomainException.missing("Preview unavailable."));
+        return preview(listing, cover);
+    }
+
+    public URI campusPreview(UUID id, Principal principal, boolean cover) {
+        var listing = visible(id, accounts.verified(principal));
+        if (listing.scope() != Scope.CAMPUS_MATERIALS) throw DomainException.missing("Preview unavailable.");
+        return preview(listing, cover);
+    }
+
+    private URI preview(Listing listing, boolean cover) {
+        if (listing.assetId() == null) throw DomainException.missing("Preview unavailable.");
+        return documents.preview(listing.assetId(), listing.ownerId(), cover);
+    }
+
+    public DocumentView document(UUID id, Principal principal) {
+        var member = accounts.verified(principal);
+        var listing = listings.withAttachment(id);
+        var owner = member.id();
+        if (listing.isPresent()) {
+            authorizeAttachment(listing.get(), member);
+            owner = listing.get().ownerId();
+        }
+        return documents.view(id, owner);
+    }
+
+    private void authorizeAttachment(Listing listing, Member member) {
         var reviewing = member.moderator() && listing.status() == Status.PENDING;
-        if (!listing.ownerId().equals(member.id()) && !reviewing) listing = visible(id, member);
+        if (!listing.ownerId().equals(member.id()) && !reviewing) requireVisible(listing, member);
         if (listing.status() == Status.ARCHIVED || listing.assetId() == null) throw DomainException.missing("Attachment unavailable.");
-        return assets.download(listing.assetId());
     }
 
     @Override
@@ -173,7 +263,7 @@ public class ListingService implements ListingAccess {
             default -> throw DomainException.badRequest("Choose a valid review outcome.");
         }
         var reviewed = listings.transition(listing.id(), result);
-        if (result == Status.ARCHIVED) assets.release(listing.assetId(), listing.ownerId());
+        if (result == Status.ARCHIVED) releaseAttachments(listing);
         return reviewed;
     }
 
@@ -185,6 +275,14 @@ public class ListingService implements ListingAccess {
     private void requireAffiliation(Listing listing) {
         if (listing.institutionId() != null && !listing.institutionId().equals(affiliations.requireInstitution(listing.ownerId()))) {
             throw DomainException.forbidden("The listing belongs to a different campus.");
+        }
+    }
+
+    private void releaseAttachments(Listing listing) {
+        assets.release(listing.assetId(), listing.ownerId());
+        if (listing.extraPhotoCount() > 0) {
+            for (var photo : listings.photos(listing.id())) assets.release(photo, listing.ownerId());
+            listings.replacePhotos(listing.id(), List.of());
         }
     }
 

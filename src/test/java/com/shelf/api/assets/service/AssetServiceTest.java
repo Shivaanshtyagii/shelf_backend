@@ -29,7 +29,7 @@ import static org.mockito.Mockito.*;
 class AssetServiceTest {
     private static final AssetProperties CONFIG = new AssetProperties(
             true, "00000000000000000000000000000000", "pilot-test",
-            "test-key", "test-secret", "localhost", 3310, 8_000_000_000L, 100_000_000L);
+            "test-key", "test-secret", "localhost", 3310, 8_000_000_000L, 100_000_000L, java.time.Duration.ofMinutes(10));
     private final AssetRepository repository = mock(AssetRepository.class);
     private final PrivateStorage storage = mock(PrivateStorage.class);
     private final MalwareScanner scanner = mock(MalwareScanner.class);
@@ -40,7 +40,7 @@ class AssetServiceTest {
 
     @BeforeEach
     void verifiedOwner() {
-        when(accounts.verified(principal)).thenReturn(new Member(owner, "student@example.invalid", "Student", true, "MEMBER"));
+        when(accounts.verified(principal)).thenReturn(new Member(owner, "student@example.invalid", "Student", true, "MEMBER", null));
     }
 
     @Test

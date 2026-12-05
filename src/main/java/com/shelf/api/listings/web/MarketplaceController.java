@@ -1,5 +1,6 @@
 package com.shelf.api.listings.web;
 
+import com.shelf.api.assets.api.DocumentView;
 import com.shelf.api.listings.api.Listing;
 import com.shelf.api.listings.api.ListingPageResponse;
 import com.shelf.api.listings.api.ListingResponse;
@@ -44,9 +45,27 @@ class MarketplaceController {
         return marketplace.campus(scope, principal, new ListingSearch(q, subject, sort, page, size));
     }
 
+    @GetMapping("/explore/{id}/preview")
+    ResponseEntity<Void> explorePreview(@PathVariable UUID id, @RequestParam(defaultValue = "false") boolean cover) {
+        return ResponseEntity.status(302).location(marketplace.explorePreview(id, cover)).cacheControl(CacheControl.noStore()).build();
+    }
+
+    @GetMapping("/campus/{id}/preview")
+    ResponseEntity<Void> campusPreview(Principal principal, @PathVariable UUID id,
+                                       @RequestParam(defaultValue = "false") boolean cover) {
+        return ResponseEntity.status(302).location(marketplace.campusPreview(id, principal, cover))
+                .cacheControl(CacheControl.noStore()).build();
+    }
+
     @GetMapping("/listings/mine")
     List<ListingResponse> mine(Principal principal) {
         return marketplace.mine(principal).stream().map(ListingResponse::from).toList();
+    }
+
+    @GetMapping(value = "/listings/mine", params = "drafts")
+    List<ListingResponse> minePage(Principal principal, @RequestParam boolean drafts,
+                                   @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int page) {
+        return marketplace.minePage(principal, drafts, page).stream().map(ListingResponse::from).toList();
     }
 
     @GetMapping("/listings/{id}")
@@ -64,6 +83,11 @@ class MarketplaceController {
         return ListingResponse.from(marketplace.save(principal, id, input.toDraft()));
     }
 
+    @PostMapping("/listings/{id}/publish")
+    ListingResponse publish(Principal principal, @PathVariable UUID id, @Valid @RequestBody RevisionRequest input) {
+        return ListingResponse.from(marketplace.publishDraft(id, principal, input.revision()));
+    }
+
     @PostMapping("/listings/{id}/submit")
     ListingResponse submit(Principal principal, @PathVariable UUID id, @Valid @RequestBody RevisionRequest input) {
         return ListingResponse.from(marketplace.submit(id, principal, input.revision()));
@@ -74,17 +98,32 @@ class MarketplaceController {
         return ListingResponse.from(marketplace.archive(id, principal));
     }
 
+    @DeleteMapping("/listings/{id}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    void delete(Principal principal, @PathVariable UUID id) {
+        marketplace.delete(id, principal);
+    }
+
+    @GetMapping("/documents/{id}")
+    ResponseEntity<DocumentView> document(Principal principal, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(marketplace.document(id, principal));
+    }
+
     @GetMapping("/listings/{id}/attachment")
-    ResponseEntity<Void> attachment(Principal principal, @PathVariable UUID id) {
-        var link = marketplace.attachment(id, principal);
+    ResponseEntity<Void> attachment(Principal principal, @PathVariable UUID id,
+                                    @RequestParam(defaultValue = "0") @Min(0) @Max(11) int photo,
+                                    @RequestParam(defaultValue = "false") boolean inline) {
+        var link = marketplace.attachment(id, principal, photo, inline);
         return ResponseEntity.status(302).location(link).cacheControl(CacheControl.noStore()).build();
     }
 
     record ListingDraftRequest(@NotNull Listing.Scope scope, @NotBlank @Size(max = 120) String title,
-                 @NotBlank @Size(max = 2000) String description, @NotBlank @Size(max = 80) String subject,
-                 @Min(0) @Max(10_000_000) int priceMinor, UUID assetId, @Min(0) int revision) {
+                 @NotBlank @Size(max = 2000) String description, @Size(max = 80) String subject,
+                 @Min(0) @Max(10_000_000) Integer priceMinor, UUID assetId, @Min(0) int revision,
+                 @Size(max = 240) String pickupLocation, @Size(max = 512) String pickupPlaceId, @Size(max = 11) List<@NotNull UUID> extraPhotoIds, Boolean publish) {
         ListingDraft toDraft() {
-            return new ListingDraft(scope, title, description, subject, priceMinor, assetId, revision);
+            return new ListingDraft(scope, title, description, subject, priceMinor == null ? 0 : priceMinor,
+                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish));
         }
     }
     record RevisionRequest(@Min(1) int revision) {}

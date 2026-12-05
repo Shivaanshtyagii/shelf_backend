@@ -8,10 +8,10 @@ import java.util.UUID;
 
 public record ListingPageResponse(List<Card> items, int page, boolean hasNext) {
     public record Card(UUID id, Scope scope, String title, String description, String subject,
-                       int priceMinor, OffsetDateTime publishedAt) {
+                       int priceMinor, OffsetDateTime publishedAt, String pickupLocation, String pickupPlaceId, int extraPhotoCount) {
         public static Card from(Listing row) {
             return new Card(row.id(), row.scope(), row.title(), row.description(), row.subject(), row.priceMinor(),
-                row.publishedAt());
+                row.publishedAt(), row.pickupLocation(), row.pickupPlaceId(), row.extraPhotoCount());
         }
     }
 }

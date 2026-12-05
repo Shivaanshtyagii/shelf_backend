@@ -105,6 +105,11 @@ public abstract class HttpTestSupport extends TestcontainersConfig {
             return send(HttpRequest.newBuilder(uri(path)).GET());
         }
 
+        public HttpResponse<String> delete(String path) throws Exception {
+            JsonNode csrf = JSON.readTree(get("/auth/csrf").body());
+            return send(HttpRequest.newBuilder(uri(path)).header(csrf.get("header").asText(), csrf.get("token").asText()).DELETE());
+        }
+
         public HttpResponse<String> post(String path, Map<String, ?> value) throws Exception {
             var csrf = get("/auth/csrf");
             assertThat(csrf.statusCode()).isEqualTo(200);
