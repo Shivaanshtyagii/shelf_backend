@@ -19,7 +19,13 @@ class PickupHttpTest extends HttpTestSupport {
         var nationwide = listing(seller.id(), null, "EXPLORE", "APPROVED");
         var goods = listing(seller.id(), collegeA, "CAMPUS_MARKETPLACE", "APPROVED");
 
-        assertThat(guest.get("/campus?scope=CAMPUS_MATERIALS").statusCode()).isEqualTo(401);
+        db.sql("update listings.listing set material_type = 'PYQ' where id = :id").param("id", ownNote).update();
+        assertThat(buyer.browser().get("/campus?scope=CAMPUS_MATERIALS&materialType=PYQ").body()).contains(ownNote.toString());
+        assertThat(buyer.browser().get("/campus?scope=CAMPUS_MATERIALS&materialType=NOTES").body()).doesNotContain(ownNote.toString());
+        db.sql("delete from institutions.affiliation where member_id = :id").param("id", buyer.id()).update();
+        var publicMaterials = guest.get("/campus?scope=CAMPUS_MATERIALS&q=" + ownNote);
+        assertThat(publicMaterials.statusCode()).isEqualTo(200);
+        assertThat(publicMaterials.body()).contains(ownNote.toString()).doesNotContain(hiddenDraft.toString());
         var nationalResult = guest.get("/explore?q=" + nationwide);
         assertThat(nationalResult.statusCode()).isEqualTo(200);
         assertThat(nationalResult.body()).contains(nationwide.toString()).doesNotContain(ownNote.toString());
@@ -36,6 +42,10 @@ class PickupHttpTest extends HttpTestSupport {
         assertThat(buyer.browser().post("/pickup/" + id, Map.of("status", "COLLECTED")).statusCode()).isEqualTo(409);
         assertThat(seller.browser().post("/pickup/" + id, Map.of("status", "ACCEPTED", "meetingLocation",
                 "Library entrance", "meetingTime", "2090-01-01T06:00:00Z")).statusCode()).isEqualTo(200);
+        db.sql("update accounts.member set college_code = null where id = :id").param("id", seller.id()).update();
+        assertThat(seller.browser().get("/campus?scope=CAMPUS_MARKETPLACE").statusCode()).isEqualTo(200);
+        db.sql("update accounts.member set college_name = null, college_code = null where id = :id").param("id", seller.id()).update();
+        assertThat(seller.browser().get("/campus?scope=CAMPUS_MARKETPLACE").statusCode()).isEqualTo(409);
         assertThat(outsider.browser().get("/pickup").body()).isEqualTo("[]");
     }
 }

@@ -32,17 +32,25 @@ class MarketplaceController {
                              @RequestParam(defaultValue = "RELEVANCE") ListingSearch.Sort sort,
                              @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
-        return marketplace.explore(new ListingSearch(q, subject, sort, page, size));
+        return marketplace.explore(new ListingSearch(q, subject, sort, page, size, null));
     }
 
     @GetMapping("/campus")
     ListingPageResponse campus(Principal principal, @RequestParam Listing.Scope scope,
+                             @RequestParam(required = false) Listing.MaterialType materialType,
                              @RequestParam(defaultValue = "") @Size(max = 120) String q,
                              @RequestParam(defaultValue = "") @Size(max = 80) String subject,
                              @RequestParam(defaultValue = "NEWEST") ListingSearch.Sort sort,
                              @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
-        return marketplace.campus(scope, principal, new ListingSearch(q, subject, sort, page, size));
+        return marketplace.campus(scope, principal, new ListingSearch(q, subject, sort, page, size, materialType));
+    }
+
+    @GetMapping("/published/{id}/file")
+    ResponseEntity<Void> publicFile(@PathVariable UUID id, @RequestParam(defaultValue = "false") boolean preview,
+                                    @RequestParam(defaultValue = "false") boolean download,
+                                    @RequestParam(defaultValue = "0") @Min(0) @Max(11) int photo) {
+        return ResponseEntity.status(302).location(marketplace.publicFile(id, preview, photo, download)).cacheControl(CacheControl.noStore()).build();
     }
 
     @GetMapping("/explore/{id}/preview")
@@ -120,10 +128,10 @@ class MarketplaceController {
     record ListingDraftRequest(@NotNull Listing.Scope scope, @NotBlank @Size(max = 120) String title,
                  @NotBlank @Size(max = 2000) String description, @Size(max = 80) String subject,
                  @Min(0) @Max(10_000_000) Integer priceMinor, UUID assetId, @Min(0) int revision,
-                 @Size(max = 240) String pickupLocation, @Size(max = 512) String pickupPlaceId, @Size(max = 11) List<@NotNull UUID> extraPhotoIds, Boolean publish) {
+                 @Size(max = 240) String pickupLocation, @Size(max = 512) String pickupPlaceId, @Size(max = 11) List<@NotNull UUID> extraPhotoIds, Boolean publish, Listing.MaterialType materialType, @Min(1) @Max(99) Integer semester, Listing.ItemCondition itemCondition) {
         ListingDraft toDraft() {
             return new ListingDraft(scope, title, description, subject, priceMinor == null ? 0 : priceMinor,
-                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish));
+                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition);
         }
     }
     record RevisionRequest(@Min(1) int revision) {}

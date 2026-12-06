@@ -8,10 +8,10 @@ import java.util.UUID;
 
 public record ListingResponse(UUID id, UUID ownerId, Scope scope, UUID institutionId, String title,
                               String description, String subject, int priceMinor, UUID assetId, Status status,
-                              int revision, OffsetDateTime publishedAt, String pickupLocation, String pickupPlaceId, int extraPhotoCount) {
+                              int revision, OffsetDateTime publishedAt, String pickupLocation, String pickupPlaceId, int extraPhotoCount, Listing.MaterialType materialType, Integer semester, Listing.ItemCondition itemCondition) {
     public static ListingResponse from(Listing row) {
         return new ListingResponse(row.id(), row.ownerId(), row.scope(), row.institutionId(), row.title(),
                 row.description(), row.subject(), row.priceMinor(), row.assetId(), row.status(), row.revision(),
-                row.publishedAt(), row.pickupLocation(), row.pickupPlaceId(), row.extraPhotoCount());
+                row.publishedAt(), row.pickupLocation(), row.pickupPlaceId(), row.extraPhotoCount(), row.materialType(), row.semester(), row.itemCondition());
     }
 }

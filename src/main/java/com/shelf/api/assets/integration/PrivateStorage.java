@@ -13,6 +13,7 @@ public interface PrivateStorage {
     void delete(String key) throws IOException;
     URI inlineLink(String key) throws IOException;
     URI link(String key) throws IOException;
+    URI downloadLink(String key) throws IOException;
     URI signPut(String key, String type, long bytes) throws IOException;
     String createMultipartUpload(String key, String type) throws IOException;
     URI signPart(String key, String uploadId, int number, long bytes) throws IOException;

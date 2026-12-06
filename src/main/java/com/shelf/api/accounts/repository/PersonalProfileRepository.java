@@ -4,6 +4,7 @@ import com.shelf.api.accounts.domain.PersonalProfile;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -12,6 +13,22 @@ public class PersonalProfileRepository {
 
     PersonalProfileRepository(JdbcClient db) {
         this.db = db;
+    }
+
+    public Optional<UUID> campusOf(UUID memberId) {
+        return db.sql("""
+                select c.campus_id from accounts.member m
+                join institutions.catalog_college c on c.code = m.college_code
+                where m.id = :id
+                """).param("id", memberId).query(UUID.class).optional();
+    }
+
+    public Optional<UUID> verifiedCampus(UUID memberId) {
+        return db.sql("""
+                select c.campus_id from accounts.member m join accounts.college_verification v
+                  on v.member_id=m.id and v.code=m.college_code and v.status='VERIFIED'
+                join institutions.catalog_college c on c.code=v.code where m.id=:id for share of m,v
+                """).param("id", memberId).query(UUID.class).optional();
     }
 
     public PersonalProfile find(UUID memberId) {

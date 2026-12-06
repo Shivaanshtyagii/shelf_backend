@@ -52,7 +52,7 @@ public class AssetService implements Assets {
     public boolean configured() { return properties.configured(); }
 
     public UploadedAssetResponse upload(Principal principal, Kind kind, InputStream source, long size) throws IOException {
-        var owner = accounts.verified(principal).id();
+        var owner = accounts.current(principal).id();
         if (!configured()) throw DomainException.unavailable("Cloud uploads and downloads are disabled.");
         var limit = kind == Kind.PDF ? PDF_BYTES : PHOTO_BYTES;
         if (size <= 0 || size > limit) throw DomainException.badRequest("The file is empty or too large.");
@@ -167,7 +167,7 @@ public class AssetService implements Assets {
         if (!configured()) throw DomainException.unavailable("Cloud downloads are disabled.");
         var asset = files.byId(id).orElseThrow(() -> DomainException.missing("The attachment is unavailable."));
         try {
-            return inline ? storage.inlineLink(asset.storageKey()) : storage.link(asset.storageKey());
+            return inline ? storage.inlineLink(asset.storageKey()) : storage.downloadLink(asset.storageKey());
         } catch (IOException ex) {
             throw DomainException.unavailable("Cloud storage is temporarily unavailable.");
         }

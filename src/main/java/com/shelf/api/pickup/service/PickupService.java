@@ -2,7 +2,7 @@ package com.shelf.api.pickup.service;
 
 import com.shelf.api.accounts.api.Accounts;
 import com.shelf.api.common.error.DomainException;
-import com.shelf.api.institutions.api.Affiliations;
+import com.shelf.api.accounts.api.ProfileCampuses;
 import com.shelf.api.listings.api.Listing.Scope;
 import com.shelf.api.listings.api.ListingAccess;
 import com.shelf.api.pickup.domain.PickupRequest.Status;
@@ -20,17 +20,17 @@ import java.util.UUID;
 @Service
 public class PickupService {
     private final PickupRepository pickups;
-    private final Affiliations affiliations;
+    private final ProfileCampuses campuses;
     private final ListingAccess listings;
 
     private final Clock clock;
     private final Accounts accounts;
 
-    PickupService(Accounts accounts, PickupRepository pickups, Affiliations affiliations, ListingAccess listings, Clock clock) {
+    PickupService(Accounts accounts, PickupRepository pickups, ProfileCampuses campuses, ListingAccess listings, Clock clock) {
         this.accounts = accounts;
         this.clock = clock;
         this.pickups = pickups;
-        this.affiliations = affiliations;
+        this.campuses = campuses;
         this.listings = listings;
     }
 
@@ -48,14 +48,14 @@ public class PickupService {
 
     public List<PickupRequest> mine(Principal principal) {
         var member = accounts.current(principal).id();
-        return affiliations.verifiedInstitution(member)
+        return campuses.campusOf(member)
                 .map(college -> pickups.forParticipant(member, college)).orElseGet(List::of);
     }
 
     @Transactional
     public PickupRequest change(Principal principal, UUID id, Status status, String location, OffsetDateTime time) {
         var member = accounts.verified(principal);
-        var college = affiliations.requireInstitution(member.id());
+        var college = campuses.requireCampus(member.id());
         var request = pickups.lockForParticipant(id, member.id(), college)
                 .orElseThrow(() -> DomainException.missing("Pickup request unavailable."));
         var seller = request.sellerId().equals(member.id());
@@ -69,7 +69,7 @@ public class PickupService {
 
         if (status == Status.ACCEPTED) {
             listings.visible(request.listingId(), member);
-            if (affiliations.verifiedInstitution(request.buyerId()).filter(request.institutionId()::equals).isEmpty()) {
+            if (campuses.campusOf(request.buyerId()).filter(request.institutionId()::equals).isEmpty()) {
                 throw DomainException.conflict("The buyer no longer belongs to this campus.");
             }
             if (location == null || location.isBlank() || time == null || !time.isAfter(OffsetDateTime.now(clock))) {

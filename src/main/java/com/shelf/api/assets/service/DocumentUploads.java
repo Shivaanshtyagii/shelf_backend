@@ -59,7 +59,7 @@ public class DocumentUploads implements Documents {
 
     @Transactional
     public Session initiate(Principal principal, Manifest manifest) {
-        var owner = accounts.verified(principal).id();
+        var owner = accounts.current(principal).id();
         requireConfigured();
         boolean pdf = manifest.type() == Type.PDF;
         if (pdf && manifest.files().size() != 1) throw DomainException.badRequest("Choose one PDF.");
@@ -162,7 +162,7 @@ public class DocumentUploads implements Documents {
     }
 
     private UploadDocument owned(Principal principal, UUID id) {
-        var owner = accounts.verified(principal).id();
+        var owner = accounts.current(principal).id();
         requireConfigured();
         return documents.forUpload(id, owner).orElseThrow(() -> DomainException.missing("Document unavailable."));
     }

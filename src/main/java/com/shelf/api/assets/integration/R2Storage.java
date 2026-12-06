@@ -83,6 +83,11 @@ class R2Storage implements PrivateStorage {
         return signRead(GetObjectRequest.builder().bucket(bucket).key(key).responseContentDisposition("inline").build());
     }
 
+    @Override
+    public URI downloadLink(String key) throws IOException {
+        return signRead(GetObjectRequest.builder().bucket(bucket).key(key).responseContentDisposition("attachment").build());
+    }
+
     private URI signRead(GetObjectRequest request) throws IOException {
         try {
             return URI.create(presigner.presignGetObject(builder -> builder.signatureDuration(Duration.ofMinutes(2))

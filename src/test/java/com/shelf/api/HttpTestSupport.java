@@ -60,6 +60,10 @@ public abstract class HttpTestSupport extends TestcontainersConfig {
     }
 
     protected void college(UUID id, String domain) {
+        db.sql("""
+                insert into institutions.catalog_college(code, name, state, district, campus_id)
+                values (:code, :name, 'Test', 'Test', :id)
+                """).param("code", id.toString()).param("id", id).param("name", "Pilot College " + id).update();
         db.sql("insert into institutions.institution(id, name, email_domain) values (:id, :name, :domain)")
                 .param("id", id).param("name", "Pilot College " + id).param("domain", domain).update();
     }
@@ -74,6 +78,8 @@ public abstract class HttpTestSupport extends TestcontainersConfig {
                 .param("password", encoder.encode(PASSWORD)).update();
         db.sql("insert into institutions.affiliation(member_id, institution_id) values (:id, :college)")
                 .param("id", id).param("college", college).update();
+        db.sql("update accounts.member set college_code = :code, college_name = :name where id = :id")
+                .param("code", college.toString()).param("name", "Pilot College " + college).param("id", id).update();
         var browser = new Browser();
         assertThat(browser.post("/auth/login", Map.of("email", email, "password", PASSWORD)).statusCode()).isEqualTo(200);
         return new SignedIn(id, browser);

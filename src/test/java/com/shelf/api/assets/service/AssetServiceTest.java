@@ -40,7 +40,7 @@ class AssetServiceTest {
 
     @BeforeEach
     void verifiedOwner() {
-        when(accounts.verified(principal)).thenReturn(new Member(owner, "student@example.invalid", "Student", true, "MEMBER", null));
+        when(accounts.current(principal)).thenReturn(new Member(owner, "student@example.invalid", "Student", true, "MEMBER", null));
     }
 
     @Test

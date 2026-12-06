@@ -12,9 +12,10 @@ class ListingHttpTest extends HttpTestSupport {
     void disabledAssetsAndPaymentsCannotBeBypassedThroughPublishing() throws Exception {
         var seller = member("draft-seller", collegeA);
         var created = seller.browser().post("/listings", Map.of("scope", "EXPLORE", "title", "Linear algebra",
-                "subject", "Math", "description", "Worked examples", "priceMinor", 1500, "revision", 0));
+                "materialType", "CHEATSHEET", "subject", "Math", "description", "Worked examples", "priceMinor", 1500, "revision", 0));
         assertThat(created.statusCode()).isEqualTo(200);
         var draft = JSON.readTree(created.body());
+        assertThat(draft.get("materialType").asText()).isEqualTo("CHEATSHEET");
         assertThat(draft.get("status").asText()).isEqualTo("DRAFT");
         assertThat(draft.get("priceMinor").asInt()).isEqualTo(1500);
         var id = draft.get("id").asText();

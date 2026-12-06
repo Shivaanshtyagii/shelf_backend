@@ -64,6 +64,7 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         when(storage.createMultipartUpload(anyString(), anyString())).thenReturn("upload-id");
         when(storage.headObject(anyString())).thenAnswer(i -> Optional.ofNullable(heads.get(i.<String>getArgument(0))));
         when(storage.link(anyString())).thenAnswer(i -> URI.create("https://storage.invalid/" + i.getArgument(0)));
+        when(storage.downloadLink(anyString())).thenAnswer(i -> URI.create("https://storage.invalid/" + i.getArgument(0)));
         when(storage.inlineLink(anyString())).thenAnswer(i -> URI.create("https://storage.invalid/" + i.getArgument(0)));
         when(scanner.clean(any())).thenReturn(true);
         doAnswer(i -> Files.write(i.<Path>getArgument(2), objects.get(i.<String>getArgument(0))))
@@ -128,13 +129,28 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         assertThat(stranger.get("/documents/" + id).statusCode()).isEqualTo(404);
         var classmate = member("classmate", collegeA).browser();
         assertThat(classmate.get("/documents/" + id).statusCode()).isEqualTo(200);
+        var publicFile = "/published/" + listing + "/file";
+        var attachment = "/listings/" + listing + "/attachment";
+        assertThat(guest.get(publicFile).statusCode()).isEqualTo(302);
+        assertThat(classmate.get(attachment + "?inline=true").statusCode()).isEqualTo(302);
         var campusPreview = "/campus/" + listing + "/preview";
         assertThat(classmate.get(campusPreview).headers().firstValue("Location")).contains("https://storage.invalid/documents/" + id + "/preview.pdf");
         assertThat(stranger.get(campusPreview).statusCode()).isEqualTo(404);
+        db.sql("update listings.listing set price_minor = 3000 where id = :id").param("id", listing).update();
+        assertThat(classmate.get("/documents/" + id).statusCode()).isEqualTo(403);
+        assertThat(classmate.get("/listings/" + listing + "/attachment?inline=true").statusCode()).isEqualTo(403);
+        assertThat(classmate.get(campusPreview).statusCode()).isEqualTo(302);
+        assertThat(guest.get(publicFile).statusCode()).isEqualTo(403);
+        assertThat(owner.get(attachment).statusCode()).isEqualTo(302);
+        assertThat(owner.get(attachment + "?inline=true").statusCode()).isEqualTo(302);
         var explorePreview = "/explore/" + listing + "/preview";
         assertThat(guest.get(explorePreview).statusCode()).isEqualTo(404);
         db.sql("update listings.listing set scope = 'EXPLORE', institution_id = null where id = :id")
                 .param("id", listing).update();
+        assertThat(stranger.get("/listings/" + listing + "/attachment").statusCode()).isEqualTo(403);
+        assertThat(guest.get(publicFile).statusCode()).isEqualTo(403);
+        assertThat(owner.get(attachment).statusCode()).isEqualTo(302);
+        assertThat(owner.get(attachment + "?inline=true").statusCode()).isEqualTo(302);
         assertThat(guest.get(explorePreview + "?cover=true").headers().firstValue("Location"))
                 .contains("https://storage.invalid/documents/" + id + "/cover.jpg");
         assertThat(guest.get(explorePreview).headers().firstValue("Location"))
@@ -301,6 +317,11 @@ class DocumentUploadHttpTest extends HttpTestSupport {
                 "pickupLocation", "Main library", "assetId", photos.getFirst(), "extraPhotoIds", photos.subList(1, 2)));
         data.put("publish", publishImmediately);
         data.put("pickupPlaceId", "test-place-id");
+        assertThat(owner.post("/listings", data).statusCode()).isEqualTo(403);
+        db.sql("""
+                insert into accounts.college_verification(member_id,code,status,method,verified_at)
+                select id,college_code,'VERIFIED','DOMAIN_OTP',now() from accounts.member where id=:id
+                """).param("id",ownerId).update();
         var created = owner.post("/listings", data);
         assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
         var row = JSON.readTree(created.body());
@@ -322,6 +343,11 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         assertThat(row.get("extraPhotoCount").asInt()).isEqualTo(1);
         assertThat(owner.get("/listings/mine?drafts=true").body()).doesNotContain(id);
         assertThat(owner.get("/listings/mine?drafts=false").body()).contains(id, "Main library", "12550", "test-place-id");
+        var publishedPhoto = "/published/" + id + "/file?photo=1";
+        assertThat(guest.get(publishedPhoto).statusCode()).isEqualTo(302);
+        assertThat(guest.get(publishedPhoto + "&download=true").headers().firstValue("Location"))
+                .contains("https://storage.invalid/assets/" + photos.get(1));
+        verify(storage).downloadLink("assets/" + photos.get(1));
         var photoLink = owner.get("/listings/" + id + "/attachment?photo=1");
         assertThat(photoLink.statusCode()).isEqualTo(302);
         assertThat(photoLink.headers().firstValue("Location")).contains("https://storage.invalid/assets/" + photos.get(1));
