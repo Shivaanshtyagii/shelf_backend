@@ -343,6 +343,18 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         assertThat(row.get("extraPhotoCount").asInt()).isEqualTo(1);
         assertThat(owner.get("/listings/mine?drafts=true").body()).doesNotContain(id);
         assertThat(owner.get("/listings/mine?drafts=false").body()).contains(id, "Main library", "12550", "test-place-id");
+        data.put("revision", row.get("revision").asInt());
+        data.put("publish", true);
+        data.put("title", "Scientific calculator");
+        var edited = owner.put("/listings/" + id, data);
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        var updated = JSON.readTree(edited.body());
+        assertThat(updated.get("publishedAt")).isEqualTo(row.get("publishedAt"));
+        assertThat(updated.get("status").asText()).isEqualTo("APPROVED");
+        assertThat(owner.put("/listings/" + id, data).statusCode()).isEqualTo(409);
+        assertThat(owner.get("/listings/mine?drafts=false&scope=CAMPUS_MARKETPLACE&title=SCIENTIFIC").body()).contains(id);
+        assertThat(owner.get("/listings/mine?drafts=false&scope=EXPLORE&title=calculator").body()).doesNotContain(id);
+        assertThat(JSON.readTree(owner.get("/listings/mine/counts").body()).get("published").asInt()).isEqualTo(1);
         var publishedPhoto = "/published/" + id + "/file?photo=1";
         assertThat(guest.get(publishedPhoto).statusCode()).isEqualTo(302);
         assertThat(guest.get(publishedPhoto + "&download=true").headers().firstValue("Location"))

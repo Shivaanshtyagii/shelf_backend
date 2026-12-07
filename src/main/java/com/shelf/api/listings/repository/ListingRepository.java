@@ -3,6 +3,7 @@ package com.shelf.api.listings.repository;
 import com.shelf.api.listings.api.Listing.Scope;
 import com.shelf.api.listings.api.Listing.Status;
 import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.domain.ListingSearch;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -61,11 +62,22 @@ public class ListingRepository {
                 .param("asset", asset).query(Listing.class).optional();
     }
 
-    public List<Listing> minePage(UUID owner, boolean drafts, int page) {
+    public LibraryCounts counts(UUID owner) {
+        return db.sql("""
+                select count(*) filter (where status = 'APPROVED') as published,
+                       count(*) filter (where status in ('DRAFT','REJECTED','ARCHIVED')) as drafts,
+                       count(*) filter (where status = 'PENDING') as pending
+                from listings.listing where owner_id = :owner
+                """).param("owner", owner).query(LibraryCounts.class).single();
+    }
+
+    public List<Listing> minePage(UUID owner, boolean drafts, int page, String title, Scope scope) {
         String statuses = drafts ? "('DRAFT','REJECTED','ARCHIVED')" : "('APPROVED','PENDING')";
         String activity = drafts ? "created_at" : "coalesce(published_at, created_at)";
         return db.sql("select " + COLUMNS + " from listings.listing where owner_id = :owner and status in " + statuses
+                        + " and (cast(:scope as varchar) is null or scope = :scope) and strpos(lower(title), lower(:title)) > 0"
                         + " order by " + activity + " desc, id limit 21 offset :offset")
+                .param("scope", scope == null ? null : scope.name()).param("title", title.strip())
                 .param("owner", owner).param("offset", page * 20).query(Listing.class).list();
     }
 
@@ -90,7 +102,7 @@ public class ListingRepository {
         values(db.sql("""
                 update listings.listing set scope = :scope, institution_id = :college, title = :title,
                     description = :description, subject = :subject, price_minor = :price, asset_id = :asset,
-                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, status = 'DRAFT', revision = revision + 1
+                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, status = case when status = 'APPROVED' then status else 'DRAFT' end, revision = revision + 1
                 where id = :id and owner_id = :owner
                 """), listing).update();
     }

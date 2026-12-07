@@ -8,6 +8,7 @@ import com.shelf.api.assets.api.DocumentView;
 import com.shelf.api.common.error.DomainException;
 import com.shelf.api.accounts.api.ProfileCampuses;
 import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingAccess;
 import com.shelf.api.listings.api.ListingPageResponse;
 import com.shelf.api.listings.domain.ListingDraft;
@@ -57,8 +58,12 @@ public class ListingService implements ListingAccess {
                 results.size() > query.size());
     }
 
-    public List<Listing> minePage(Principal principal, boolean drafts, int page) {
-        return listings.minePage(accounts.current(principal).id(), drafts, page);
+    public LibraryCounts counts(Principal principal) {
+        return listings.counts(accounts.current(principal).id());
+    }
+
+    public List<Listing> minePage(Principal principal, boolean drafts, int page, String title, Scope scope) {
+        return listings.minePage(accounts.current(principal).id(), drafts, page, title, scope);
     }
 
     public List<Listing> mine(Principal principal) {
@@ -70,8 +75,12 @@ public class ListingService implements ListingAccess {
     public Listing save(Principal principal, UUID id, ListingDraft input) {
         var owner = accounts.current(principal).id();
         var previous = id == null ? null : ownerListing(id, owner, true);
-        if (previous != null && previous.status() != Status.DRAFT && previous.status() != Status.REJECTED) {
-            throw DomainException.conflict("Only draft and rejected listings can be edited.");
+        boolean published = previous != null && previous.status() == Status.APPROVED;
+        if (published && (!input.publish() || previous.scope() != input.scope())) {
+            throw DomainException.conflict("Published listings must stay in their original category.");
+        }
+        if (!published && previous != null && previous.status() != Status.DRAFT && previous.status() != Status.REJECTED) {
+            throw DomainException.conflict("This listing is closed for editing.");
         }
         if (previous != null && previous.revision() != input.revision()) {
             throw DomainException.conflict("This draft has changed. Reload and try again.");
@@ -117,7 +126,7 @@ public class ListingService implements ListingAccess {
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
         if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);
-        if (input.publish()) return listings.transition(listing.id(), Status.APPROVED);
+        if (input.publish() && !published) return listings.transition(listing.id(), Status.APPROVED);
         return ownerListing(listing.id(), owner, false);
     }
 

@@ -2,6 +2,7 @@ package com.shelf.api.listings.web;
 
 import com.shelf.api.assets.api.DocumentView;
 import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingPageResponse;
 import com.shelf.api.listings.api.ListingResponse;
 import com.shelf.api.listings.domain.ListingDraft;
@@ -70,10 +71,17 @@ class MarketplaceController {
         return marketplace.mine(principal).stream().map(ListingResponse::from).toList();
     }
 
+    @GetMapping("/listings/mine/counts")
+    LibraryCounts counts(Principal principal) {
+        return marketplace.counts(principal);
+    }
+
     @GetMapping(value = "/listings/mine", params = "drafts")
     List<ListingResponse> minePage(Principal principal, @RequestParam boolean drafts,
+                                   @RequestParam(defaultValue = "") @Size(max = 120) String title,
+                                   @RequestParam(required = false) Listing.Scope scope,
                                    @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int page) {
-        return marketplace.minePage(principal, drafts, page).stream().map(ListingResponse::from).toList();
+        return marketplace.minePage(principal, drafts, page, title, scope).stream().map(ListingResponse::from).toList();
     }
 
     @GetMapping("/listings/{id}")
