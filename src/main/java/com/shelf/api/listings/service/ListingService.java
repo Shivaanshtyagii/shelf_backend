@@ -119,10 +119,15 @@ public class ListingService implements ListingAccess {
         }
         for (var photo : oldPhotos) if (!photos.contains(photo)) assets.release(photo, owner);
         for (var photo : photos) if (!oldPhotos.contains(photo)) assets.claim(photo, owner, Assets.Kind.PHOTO);
+        String branch = null;
+        if (input.scope() == Scope.CAMPUS_MATERIALS) {
+            branch = input.branch() == null ? (previous == null ? null : previous.branch()) : input.branch().strip();
+            if (branch != null && branch.isEmpty()) branch = null;
+        }
         var listing = new Listing(id == null ? UUID.randomUUID() : id, owner, input.scope(), college,
                 input.title().strip(), input.description().strip(), subject, input.priceMinor(),
                 input.assetId(), Status.DRAFT, 1, null, location, physical && location != null && !location.isBlank() ? input.pickupPlaceId() : null, photos.size(), physical ? null : input.materialType(),
-                input.scope() == Scope.CAMPUS_MATERIALS ? input.semester() : null, physical ? input.itemCondition() : null);
+                input.scope() == Scope.CAMPUS_MATERIALS ? input.semester() : null, physical ? input.itemCondition() : null, branch);
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
         if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);

@@ -136,10 +136,11 @@ class MarketplaceController {
     record ListingDraftRequest(@NotNull Listing.Scope scope, @NotBlank @Size(max = 120) String title,
                  @NotBlank @Size(max = 2000) String description, @Size(max = 80) String subject,
                  @Min(0) @Max(10_000_000) Integer priceMinor, UUID assetId, @Min(0) int revision,
-                 @Size(max = 240) String pickupLocation, @Size(max = 512) String pickupPlaceId, @Size(max = 11) List<@NotNull UUID> extraPhotoIds, Boolean publish, Listing.MaterialType materialType, @Min(1) @Max(99) Integer semester, Listing.ItemCondition itemCondition) {
+                 @Size(max = 240) String pickupLocation, @Size(max = 512) String pickupPlaceId, @Size(max = 11) List<@NotNull UUID> extraPhotoIds, Boolean publish, Listing.MaterialType materialType, @Min(1) @Max(99) Integer semester, Listing.ItemCondition itemCondition,
+                 @Size(max = 160) String branch) {
         ListingDraft toDraft() {
             return new ListingDraft(scope, title, description, subject, priceMinor == null ? 0 : priceMinor,
-                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition);
+                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition, branch);
         }
     }
     record RevisionRequest(@Min(1) int revision) {}

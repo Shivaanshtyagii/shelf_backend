@@ -16,7 +16,7 @@ import java.util.UUID;
 @Repository
 public class ListingRepository {
     private static final String COLUMNS = """
-            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition
+            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch
             """;
     private final JdbcClient db;
 
@@ -93,8 +93,8 @@ public class ListingRepository {
 
     public void insert(Listing listing) {
         values(db.sql("""
-                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition)
-                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count, :kind, :semester, :condition)
+                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch)
+                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count, :kind, :semester, :condition, :branch)
                 """), listing).update();
     }
 
@@ -102,7 +102,7 @@ public class ListingRepository {
         values(db.sql("""
                 update listings.listing set scope = :scope, institution_id = :college, title = :title,
                     description = :description, subject = :subject, price_minor = :price, asset_id = :asset,
-                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, status = case when status = 'APPROVED' then status else 'DRAFT' end, revision = revision + 1
+                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, branch = :branch, status = case when status = 'APPROVED' then status else 'DRAFT' end, revision = revision + 1
                 where id = :id and owner_id = :owner
                 """), listing).update();
     }
@@ -138,6 +138,7 @@ public class ListingRepository {
                 .param("college", listing.institutionId()).param("title", listing.title()).param("description", listing.description())
                 .param("subject", listing.subject()).param("price", listing.priceMinor()).param("asset", listing.assetId())
                 .param("semester", listing.semester()).param("condition", listing.itemCondition() == null ? null : listing.itemCondition().name())
+                .param("branch", listing.branch())
                 .param("kind", listing.materialType() == null ? null : listing.materialType().name())
                 .param("location", listing.pickupLocation()).param("place", listing.pickupPlaceId()).param("count", listing.extraPhotoCount());
     }

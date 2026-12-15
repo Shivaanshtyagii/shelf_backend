@@ -4,7 +4,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 public record Listing(UUID id, UUID ownerId, Scope scope, UUID institutionId, String title, String description,
-                      String subject, int priceMinor, UUID assetId, Status status, int revision, OffsetDateTime publishedAt, String pickupLocation, String pickupPlaceId, int extraPhotoCount, MaterialType materialType, Integer semester, ItemCondition itemCondition) {
+                      String subject, int priceMinor, UUID assetId, Status status, int revision, OffsetDateTime publishedAt, String pickupLocation, String pickupPlaceId, int extraPhotoCount, MaterialType materialType, Integer semester, ItemCondition itemCondition, String branch) {
     public enum MaterialType { NOTES, PYQ, LAB_MANUAL, CHEATSHEET, HANDWRITTEN, MID_SEM, END_SEM }
     public enum ItemCondition { NEW, LIKE_NEW, GOOD, FAIR }
     public enum Scope { EXPLORE, CAMPUS_MATERIALS, CAMPUS_MARKETPLACE }
