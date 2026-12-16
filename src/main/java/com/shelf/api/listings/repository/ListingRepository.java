@@ -4,6 +4,7 @@ import com.shelf.api.listings.api.Listing.Scope;
 import com.shelf.api.listings.api.Listing.Status;
 import com.shelf.api.listings.api.Listing;
 import com.shelf.api.listings.api.LibraryCounts;
+import com.shelf.api.listings.api.ListingPageResponse.MaterialFilters;
 import com.shelf.api.listings.domain.ListingSearch;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -39,6 +40,8 @@ public class ListingRepository {
                 where status = 'APPROVED' and scope = :scope
                   and (cast(:institution as uuid) is null or institution_id = :institution)
                   and (cast(:kind as varchar) is null or material_type = :kind)
+                  and (:branch = '' or lower(branch) = lower(:branch))
+                  and (cast(:semester as integer) is null or semester = :semester)
                   and (:subject = '' or lower(subject) = :subject)
                   and (:term = '' or search_document @@ websearch_to_tsquery('simple', :term)
                        or title % :term or title ilike :prefix escape '!')
@@ -46,10 +49,23 @@ public class ListingRepository {
                 """ + order + " limit :limit offset :offset")
                 .param("scope", scope.name()).param("institution", institution)
                 .param("kind", query.materialType() == null ? null : query.materialType().name())
+                .param("branch", query.branch().strip()).param("semester", query.semester())
                 .param("subject", subject).param("term", term)
                 .param("prefix", term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
                 .param("limit", query.size() + 1).param("offset", query.page() * query.size())
                 .query(Listing.class).list();
+    }
+
+    public MaterialFilters materialFilters(UUID institution) {
+        var source = """
+                 from listings.listing where scope = 'CAMPUS_MATERIALS' and status = 'APPROVED'
+                   and (cast(:institution as uuid) is null or institution_id = :institution)
+                """;
+        var branches = db.sql("select min(branch)" + source + " and branch is not null group by lower(branch) order by lower(branch)")
+                .param("institution", institution).query(String.class).list();
+        var semesters = db.sql("select distinct semester" + source + " and semester is not null order by semester")
+                .param("institution", institution).query(Integer.class).list();
+        return new MaterialFilters(branches, semesters);
     }
 
     public Optional<Listing> find(UUID id, boolean lock) {

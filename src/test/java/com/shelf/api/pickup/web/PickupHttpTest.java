@@ -19,9 +19,16 @@ class PickupHttpTest extends HttpTestSupport {
         var nationwide = listing(seller.id(), null, "EXPLORE", "APPROVED");
         var goods = listing(seller.id(), collegeA, "CAMPUS_MARKETPLACE", "APPROVED");
 
-        db.sql("update listings.listing set material_type = 'PYQ' where id = :id").param("id", ownNote).update();
+        db.sql("update listings.listing set material_type = 'PYQ', branch = 'ECE', semester = 6 where id = :id").param("id", ownNote).update();
         assertThat(buyer.browser().get("/campus?scope=CAMPUS_MATERIALS&materialType=PYQ").body()).contains(ownNote.toString());
         assertThat(buyer.browser().get("/campus?scope=CAMPUS_MATERIALS&materialType=NOTES").body()).doesNotContain(ownNote.toString());
+        db.sql("update listings.listing set branch = 'CSE', semester = 4 where id in (:ids)")
+                .param("ids", java.util.List.of(otherNote, hiddenDraft)).update();
+        var filtered = JSON.readTree(buyer.browser().get("/campus?scope=CAMPUS_MATERIALS&branch=ece&semester=6&materialType=PYQ").body());
+        assertThat(filtered.get("items").get(0).get("id").asText()).isEqualTo(ownNote.toString());
+        assertThat(filtered.get("filters").get("branches").toString()).isEqualTo("[\"ECE\"]");
+        assertThat(filtered.get("filters").get("semesters").toString()).isEqualTo("[6]");
+        assertThat(buyer.browser().get("/campus?scope=CAMPUS_MATERIALS&branch=ece&semester=4").body()).doesNotContain(ownNote.toString());
         db.sql("delete from institutions.affiliation where member_id = :id").param("id", buyer.id()).update();
         var publicMaterials = guest.get("/campus?scope=CAMPUS_MATERIALS&q=" + ownNote);
         assertThat(publicMaterials.statusCode()).isEqualTo(200);

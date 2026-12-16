@@ -29,7 +29,7 @@ class ListingHttpTest extends HttpTestSupport {
     }
 
     @Test
-    void campusDraftPersistsBranchAndCanClearIt() throws Exception {
+    void campusMaterialsRequireVerificationAndCompleteDetails() throws Exception {
         var seller = member("branch-seller", collegeA);
         var fields = new HashMap<String, Object>(Map.of(
                 "scope", "CAMPUS_MATERIALS", "title", "Signals", "subject", "Electronics",
@@ -41,18 +41,14 @@ class ListingHttpTest extends HttpTestSupport {
                 values (:member, :code, 'VERIFIED', 'DOMAIN_OTP', now())
                 """).param("member", seller.id()).param("code", collegeA.toString()).update();
 
-        var created = seller.browser().post("/listings", fields);
-        assertThat(created.statusCode()).isEqualTo(200);
-        var draft = JSON.readTree(created.body());
-        var path = "/listings/" + draft.get("id").asText();
-        assertThat(draft.get("institutionId").asText()).isEqualTo(collegeA.toString());
-        assertThat(JSON.readTree(seller.browser().get(path).body()).get("branch").asText())
-                .isEqualTo("Electronics and Communication Engineering");
-
-        fields.put("revision", draft.get("revision").asInt());
-        fields.put("branch", "");
-        var edited = seller.browser().put(path, fields);
-        assertThat(edited.statusCode()).isEqualTo(200);
-        assertThat(JSON.readTree(edited.body()).get("branch").isNull()).isTrue();
+        var missingSemester = seller.browser().post("/listings", fields);
+        assertThat(missingSemester.statusCode()).isEqualTo(400);
+        assertThat(missingSemester.body()).contains("semester");
+        fields.put("semester", 6);
+        var missingAttachment = seller.browser().post("/listings", fields);
+        assertThat(missingAttachment.statusCode()).isEqualTo(400);
+        assertThat(missingAttachment.body()).contains("Attach");
+        fields.put("branch", "  ");
+        assertThat(seller.browser().post("/listings", fields).body()).contains("Enter a branch");
     }
 }

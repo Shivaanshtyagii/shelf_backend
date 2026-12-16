@@ -6,7 +6,9 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-public record ListingPageResponse(List<Card> items, int page, boolean hasNext) {
+public record ListingPageResponse(List<Card> items, int page, boolean hasNext, MaterialFilters filters) {
+    public record MaterialFilters(List<String> branches, List<Integer> semesters) {}
+
     public record Card(UUID id, Scope scope, String title, String description, String subject,
                        int priceMinor, OffsetDateTime publishedAt, String pickupLocation, String pickupPlaceId, int extraPhotoCount, Listing.MaterialType materialType, Integer semester, Listing.ItemCondition itemCondition, UUID ownerId, String branch) {
         public static Card from(Listing row) {

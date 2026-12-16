@@ -55,7 +55,7 @@ public class ListingService implements ListingAccess {
         var institution = member == null ? null : campuses.requireCampus(member.id());
         var results = listings.discover(scope, institution, query);
         return new ListingPageResponse(results.stream().limit(query.size()).map(ListingPageResponse.Card::from).toList(), query.page(),
-                results.size() > query.size());
+                results.size() > query.size(), scope == Scope.CAMPUS_MATERIALS ? listings.materialFilters(institution) : null);
     }
 
     public LibraryCounts counts(Principal principal) {
@@ -108,6 +108,8 @@ public class ListingService implements ListingAccess {
                 || photos.stream().distinct().count() != photos.size())) {
             throw DomainException.badRequest("Choose distinct product photos and a cover photo.");
         }
+        var branch = input.scope() == Scope.CAMPUS_MATERIALS && input.branch() != null ? input.branch().strip() : null;
+        requireCampusMaterial(input.scope(), branch, input.semester(), input.assetId());
         if (input.publish()) requirePublicationDetails(input.scope(), input.assetId(), location);
 
         var previousAsset = previous == null ? null : previous.assetId();
@@ -119,11 +121,6 @@ public class ListingService implements ListingAccess {
         }
         for (var photo : oldPhotos) if (!photos.contains(photo)) assets.release(photo, owner);
         for (var photo : photos) if (!oldPhotos.contains(photo)) assets.claim(photo, owner, Assets.Kind.PHOTO);
-        String branch = null;
-        if (input.scope() == Scope.CAMPUS_MATERIALS) {
-            branch = input.branch() == null ? (previous == null ? null : previous.branch()) : input.branch().strip();
-            if (branch != null && branch.isEmpty()) branch = null;
-        }
         var listing = new Listing(id == null ? UUID.randomUUID() : id, owner, input.scope(), college,
                 input.title().strip(), input.description().strip(), subject, input.priceMinor(),
                 input.assetId(), Status.DRAFT, 1, null, location, physical && location != null && !location.isBlank() ? input.pickupPlaceId() : null, photos.size(), physical ? null : input.materialType(),
@@ -143,9 +140,17 @@ public class ListingService implements ListingAccess {
             throw DomainException.conflict("This draft has changed. Refresh My Stuff before publishing.");
         }
         requireAffiliation(draft);
+        requireCampusMaterial(draft.scope(), draft.branch(), draft.semester(), draft.assetId());
         requirePublicationDetails(draft.scope(), draft.assetId(), draft.pickupLocation());
         assets.requireClean(draft.assetId(), owner, kind(draft.scope()));
         return listings.transition(id, Status.APPROVED);
+    }
+
+    private void requireCampusMaterial(Scope scope, String branch, Integer semester, UUID attachment) {
+        if (scope != Scope.CAMPUS_MATERIALS) return;
+        if (branch == null || branch.isBlank()) throw DomainException.badRequest("Enter a branch for the material.");
+        if (semester == null) throw DomainException.badRequest("Choose a semester for the material.");
+        if (attachment == null) throw DomainException.badRequest("Attach the notes as a PDF or images.");
     }
 
     private void requirePublicationDetails(Scope scope, UUID attachment, String location) {
@@ -163,6 +168,7 @@ public class ListingService implements ListingAccess {
             throw DomainException.conflict("Save the latest draft before submitting.");
         }
         requireAffiliation(listing);
+        requireCampusMaterial(listing.scope(), listing.branch(), listing.semester(), listing.assetId());
         assets.requireClean(listing.assetId(), owner, kind(listing.scope()));
         return listings.transition(id, Status.PENDING);
     }
@@ -290,6 +296,7 @@ public class ListingService implements ListingAccess {
                 if (listing.status() != Status.PENDING) throw DomainException.conflict("The listing is no longer under review.");
                 if (result == Status.APPROVED) {
                     requireAffiliation(listing);
+                    requireCampusMaterial(listing.scope(), listing.branch(), listing.semester(), listing.assetId());
                     assets.requireClean(listing.assetId(), listing.ownerId(), kind(listing.scope()));
                 }
             }

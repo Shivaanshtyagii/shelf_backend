@@ -123,9 +123,19 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         assertThat(objects.get("documents/" + id + "/original.pdf")).isEqualTo(pdf);
         assertThat(ready.get("sha256Checksum").asText()).hasSize(64);
         verify(storage).fetch(eq("incoming/" + id + "/1"), eq("receipt-1"), any());
-        var listing = listing(ownerId, collegeA, "CAMPUS_MATERIALS", "APPROVED");
-        db.sql("update listings.listing set asset_id = :asset where id = :listing").param("asset", UUID.fromString(id))
-                .param("listing", listing).update();
+        db.sql("""
+                insert into accounts.college_verification(member_id, code, status, method, verified_at)
+                values (:member, :code, 'VERIFIED', 'DOMAIN_OTP', now())
+                """).param("member", ownerId).param("code", collegeA.toString()).update();
+        var published = owner.post("/listings", Map.of(
+                "scope", "CAMPUS_MATERIALS", "title", "Signals", "description", "Worked examples",
+                "subject", "Electronics", "materialType", "NOTES", "semester", 6,
+                "branch", "  ECE  ", "assetId", id, "publish", true, "revision", 0));
+        assertThat(published.statusCode()).as(published.body()).isEqualTo(200);
+        var material = JSON.readTree(published.body());
+        assertThat(material.get("branch").asText()).isEqualTo("ECE");
+        assertThat(material.get("priceMinor").asInt()).isZero();
+        var listing = UUID.fromString(material.get("id").asText());
         assertThat(stranger.get("/documents/" + id).statusCode()).isEqualTo(404);
         var classmate = member("classmate", collegeA).browser();
         assertThat(classmate.get("/documents/" + id).statusCode()).isEqualTo(200);
@@ -145,7 +155,7 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         assertThat(owner.get(attachment + "?inline=true").statusCode()).isEqualTo(302);
         var explorePreview = "/explore/" + listing + "/preview";
         assertThat(guest.get(explorePreview).statusCode()).isEqualTo(404);
-        db.sql("update listings.listing set scope = 'EXPLORE', institution_id = null where id = :id")
+        db.sql("update listings.listing set scope = 'EXPLORE', institution_id = null, branch = null, semester = null where id = :id")
                 .param("id", listing).update();
         assertThat(stranger.get("/listings/" + listing + "/attachment").statusCode()).isEqualTo(403);
         assertThat(guest.get(publicFile).statusCode()).isEqualTo(403);

@@ -33,18 +33,20 @@ class MarketplaceController {
                              @RequestParam(defaultValue = "RELEVANCE") ListingSearch.Sort sort,
                              @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
-        return marketplace.explore(new ListingSearch(q, subject, sort, page, size, null));
+        return marketplace.explore(new ListingSearch(q, subject, sort, page, size, null, "", null));
     }
 
     @GetMapping("/campus")
     ListingPageResponse campus(Principal principal, @RequestParam Listing.Scope scope,
                              @RequestParam(required = false) Listing.MaterialType materialType,
+                             @RequestParam(defaultValue = "") @Size(max = 160) String branch,
+                             @RequestParam(required = false) @Min(1) @Max(99) Integer semester,
                              @RequestParam(defaultValue = "") @Size(max = 120) String q,
                              @RequestParam(defaultValue = "") @Size(max = 80) String subject,
                              @RequestParam(defaultValue = "NEWEST") ListingSearch.Sort sort,
                              @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
-        return marketplace.campus(scope, principal, new ListingSearch(q, subject, sort, page, size, materialType));
+        return marketplace.campus(scope, principal, new ListingSearch(q, subject, sort, page, size, materialType, branch, semester));
     }
 
     @GetMapping("/published/{id}/file")
