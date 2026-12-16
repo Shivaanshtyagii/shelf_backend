@@ -9,6 +9,36 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PickupHttpTest extends HttpTestSupport {
     @Test
+    void marketplaceMatchesCatalogAndTyposAndFiltersBeforePagination() throws Exception {
+        var seller = member("catalog-seller", collegeA);
+        var buyer = member("catalog-buyer", collegeA);
+        var outsider = member("catalog-outsider", collegeB);
+        var item = listing(seller.id(), collegeA, "CAMPUS_MARKETPLACE", "APPROVED");
+        var other = listing(outsider.id(), collegeB, "CAMPUS_MARKETPLACE", "APPROVED");
+        db.sql("""
+                update listings.listing set title = 'ThinkPad T480', marketplace_item_code =
+                    'electronics-appliances/laptops-computers/laptops',
+                    item_condition = 'GOOD', price_minor = 250000, sale_type = 'NEGOTIABLE'
+                where id in (:items)
+                """).param("items", java.util.List.of(item, other)).update();
+
+        assertThat(buyer.browser().get("/marketplace/catalog").body()).contains("Laptops & Computers");
+        var path = "/campus?scope=CAMPUS_MARKETPLACE&sort=RELEVANCE";
+        for (String query : java.util.List.of("thinkp", "laptpo", "electronics", "computers")) {
+            var response = buyer.browser().get(path + "&q=" + query);
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.body()).contains(item.toString()).doesNotContain(other.toString());
+        }
+        var filtered = buyer.browser().get(path + "&category=Electronics%20%26%20Appliances"
+                + "&condition=GOOD&saleType=NEGOTIABLE&minPrice=200000&maxPrice=300000&size=1");
+        assertThat(filtered.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(filtered.body()).get("totalPages").asLong()).isEqualTo(1);
+        assertThat(filtered.body()).contains(item.toString());
+        assertThat(buyer.browser().get(path + "&maxPrice=100000").body()).doesNotContain(item.toString());
+        assertThat(guest.get(path).statusCode()).isEqualTo(403);
+    }
+
+    @Test
     void searchAndActionsOnlyExposePublishedListingsWithinTheirAuthorizedScope() throws Exception {
         var seller = member("seller", collegeA);
         var buyer = member("buyer", collegeA);

@@ -2,6 +2,7 @@ package com.shelf.api.listings.web;
 
 import com.shelf.api.assets.api.DocumentView;
 import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingPageResponse;
 import com.shelf.api.listings.api.ListingResponse;
@@ -33,12 +34,19 @@ class MarketplaceController {
                              @RequestParam(defaultValue = "RELEVANCE") ListingSearch.Sort sort,
                              @RequestParam(defaultValue = "0") @Min(0) @Max(100000000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
-        return marketplace.explore(new ListingSearch(q, subject, sort, page, size, null, "", null));
+        return marketplace.explore(new ListingSearch(q, subject, sort, page, size, null, "", null, null));
     }
 
     @GetMapping("/campus")
     ListingPageResponse campus(Principal principal, @RequestParam Listing.Scope scope,
                              @RequestParam(required = false) Listing.MaterialType materialType,
+                             @RequestParam(required = false) @Size(max = 100) String category,
+                             @RequestParam(required = false) @Size(max = 100) String subcategory,
+                             @RequestParam(required = false) @Size(max = 100) String item,
+                             @RequestParam(required = false) Listing.ItemCondition condition,
+                             @RequestParam(required = false) Listing.SaleType saleType,
+                             @RequestParam(required = false) @Min(0) @Max(10_000_000) Integer minPrice,
+                             @RequestParam(required = false) @Min(0) @Max(10_000_000) Integer maxPrice,
                              @RequestParam(defaultValue = "") @Size(max = 160) String branch,
                              @RequestParam(required = false) @Min(1) @Max(99) Integer semester,
                              @RequestParam(defaultValue = "") @Size(max = 120) String q,
@@ -46,7 +54,15 @@ class MarketplaceController {
                              @RequestParam(defaultValue = "NEWEST") ListingSearch.Sort sort,
                              @RequestParam(defaultValue = "0") @Min(0) @Max(100000000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
-        return marketplace.campus(scope, principal, new ListingSearch(q, subject, sort, page, size, materialType, branch, semester));
+        var filters = scope == Listing.Scope.CAMPUS_MARKETPLACE
+                ? new ListingSearch.MarketplaceFilters(category, subcategory, item, condition, saleType, minPrice, maxPrice)
+                : null;
+        return marketplace.campus(scope, principal, new ListingSearch(q, subject, sort, page, size, materialType, branch, semester, filters));
+    }
+
+    @GetMapping("/marketplace/catalog")
+    List<MarketplaceItem> marketplaceCatalog() {
+        return marketplace.marketplaceCatalog();
     }
 
     @GetMapping("/published/{id}/file")
@@ -139,10 +155,11 @@ class MarketplaceController {
                  @NotBlank @Size(max = 2000) String description, @Size(max = 80) String subject,
                  @Min(0) @Max(10_000_000) Integer priceMinor, UUID assetId, @Min(0) int revision,
                  @Size(max = 240) String pickupLocation, @Size(max = 512) String pickupPlaceId, @Size(max = 11) List<@NotNull UUID> extraPhotoIds, Boolean publish, Listing.MaterialType materialType, @Min(1) @Max(99) Integer semester, Listing.ItemCondition itemCondition,
-                 @Size(max = 160) String branch, @Size(max = 80) String customMaterialType) {
+                 @Size(max = 160) String branch, @Size(max = 80) String customMaterialType,
+                 @Size(max = 240) String marketplaceItemCode, @Size(max = 100) String brandModel, Listing.SaleType saleType) {
         ListingDraft toDraft() {
             return new ListingDraft(scope, title, description, subject, priceMinor == null ? 0 : priceMinor,
-                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition, branch, customMaterialType);
+                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition, branch, customMaterialType, marketplaceItemCode, brandModel, saleType);
         }
     }
     record RevisionRequest(@Min(1) int revision) {}

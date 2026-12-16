@@ -8,6 +8,7 @@ import com.shelf.api.assets.api.DocumentView;
 import com.shelf.api.common.error.DomainException;
 import com.shelf.api.accounts.api.ProfileCampuses;
 import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingAccess;
 import com.shelf.api.listings.api.ListingPageResponse;
@@ -44,7 +45,19 @@ public class ListingService implements ListingAccess {
 
     public ListingPageResponse campus(Scope scope, Principal principal, ListingSearch query) {
         if (scope == Scope.EXPLORE) throw DomainException.badRequest("Choose a campus category.");
+        if (scope == Scope.CAMPUS_MARKETPLACE && principal == null) {
+            throw DomainException.forbidden("Sign in and select your college to browse Campus Marketplace.");
+        }
+        var filters = query.marketplace();
+        if (filters != null && filters.minPrice() != null && filters.maxPrice() != null
+                && filters.minPrice() > filters.maxPrice()) {
+            throw DomainException.badRequest("Minimum price must be less than or equal to maximum price.");
+        }
         return discover(scope, principal == null ? null : accounts.current(principal), query);
+    }
+
+    public List<MarketplaceItem> marketplaceCatalog() {
+        return listings.marketplaceCatalog();
     }
 
     public ListingPageResponse explore(ListingSearch query) {
@@ -119,6 +132,16 @@ public class ListingService implements ListingAccess {
             if (physical || customMaterialType.isBlank()) throw DomainException.badRequest("Enter a custom material type.");
         }
 
+        String itemCode = physical ? input.marketplaceItemCode() : null;
+        if (itemCode != null && !listings.marketplaceItemExists(itemCode)) {
+            throw DomainException.badRequest("Choose an item from the Marketplace catalog.");
+        }
+        String brandModel = physical && input.brandModel() != null ? input.brandModel().strip() : null;
+        var saleType = physical ? input.saleType() : null;
+        if (saleType != null && (saleType == Listing.SaleType.GIVEAWAY) != (input.priceMinor() == 0)) {
+            throw DomainException.badRequest("Giveaways are free. Enter a positive price for items for sale.");
+        }
+
         var previousAsset = previous == null ? null : previous.assetId();
         if (input.assetId() != null && Objects.equals(previousAsset, input.assetId())) {
             assets.requireClean(input.assetId(), owner, kind(input.scope()));
@@ -131,7 +154,7 @@ public class ListingService implements ListingAccess {
         var listing = new Listing(id == null ? UUID.randomUUID() : id, owner, input.scope(), college,
                 input.title().strip(), input.description().strip(), subject, input.priceMinor(),
                 input.assetId(), Status.DRAFT, 1, null, location, physical && location != null && !location.isBlank() ? input.pickupPlaceId() : null, photos.size(), physical ? null : input.materialType(),
-                input.scope() == Scope.CAMPUS_MATERIALS ? input.semester() : null, physical ? input.itemCondition() : null, branch, customMaterialType);
+                input.scope() == Scope.CAMPUS_MATERIALS ? input.semester() : null, physical ? input.itemCondition() : null, branch, customMaterialType, itemCode, brandModel, saleType);
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
         if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);

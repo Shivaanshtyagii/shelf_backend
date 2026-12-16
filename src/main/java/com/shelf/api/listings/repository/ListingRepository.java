@@ -3,6 +3,7 @@ package com.shelf.api.listings.repository;
 import com.shelf.api.listings.api.Listing.Scope;
 import com.shelf.api.listings.api.Listing.Status;
 import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingPageResponse.MaterialFilters;
 import com.shelf.api.listings.domain.ListingSearch;
@@ -17,7 +18,7 @@ import java.util.UUID;
 @Repository
 public class ListingRepository {
     private static final String COLUMNS = """
-            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type
+            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type, marketplace_item_code, brand_model, sale_type
             """;
     private final JdbcClient db;
 
@@ -28,7 +29,11 @@ public class ListingRepository {
             case PRICE_LOW -> "price_minor, published_at desc, id";
             case PRICE_HIGH -> "price_minor desc, published_at desc, id";
             case NEWEST -> "published_at desc, id";
-            case RELEVANCE -> """
+            case RELEVANCE -> scope == Scope.CAMPUS_MARKETPLACE ? """
+                    word_similarity(lower(:term), lower(title)) desc,
+                    word_similarity(lower(:term), lower(concat_ws(' ', category, subcategory, item, brand_model))) desc,
+                    published_at desc, id
+                    """ : """
                     ts_rank(search_document, websearch_to_tsquery('simple', :term)) desc,
                     similarity(title, :term) desc, published_at desc, id
                     """;
@@ -45,6 +50,7 @@ public class ListingRepository {
     private JdbcClient.StatementSpec discoveryQuery(String select, String suffix, Scope scope, UUID institution, ListingSearch query) {
         var term = query.q().strip();
         var subject = query.subject().strip().toLowerCase(Locale.ROOT);
+        if (scope == Scope.CAMPUS_MARKETPLACE) return marketplaceQuery(select, suffix, institution, query);
         return db.sql(select + " " + """
                 from listings.listing
                 where status = 'APPROVED' and scope = :scope
@@ -61,6 +67,44 @@ public class ListingRepository {
                 .param("branch", query.branch().strip()).param("semester", query.semester())
                 .param("subject", subject).param("term", term)
                 .param("prefix", term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
+    }
+
+    private JdbcClient.StatementSpec marketplaceQuery(String select, String suffix, UUID institution, ListingSearch query) {
+        var filters = query.marketplace();
+        return db.sql(select + " " + """
+                from listings.listing
+                left join listings.marketplace_item on code = marketplace_item_code
+                where scope = 'CAMPUS_MARKETPLACE' and institution_id = :institution and status = 'APPROVED'
+                  and (cast(:category as text) is null or category = :category)
+                  and (cast(:subcategory as text) is null or subcategory = :subcategory)
+                  and (cast(:item as text) is null or marketplace_item_code = :item)
+                  and (cast(:condition as text) is null or item_condition = :condition)
+                  and (cast(:saleType as text) is null or
+                       coalesce(sale_type, case when price_minor = 0 then 'GIVEAWAY' else 'FIXED_PRICE' end) = :saleType)
+                  and (cast(:minPrice as integer) is null or price_minor >= :minPrice)
+                  and (cast(:maxPrice as integer) is null or price_minor <= :maxPrice)
+                  and (:term = ''
+                       or strpos(lower(concat_ws(' ', title, category, subcategory, item, brand_model)), lower(:term)) > 0
+                       or (length(:term) >= 4 and word_similarity(lower(:term),
+                           lower(concat_ws(' ', title, category, subcategory, item, brand_model))) >= 0.5)
+                       or to_tsvector('simple', concat_ws(' ', title, category, subcategory, item, brand_model))
+                          @@ plainto_tsquery('simple', :term))
+                """ + suffix)
+                .param("institution", institution).param("term", query.q().strip())
+                .param("category", filters.category()).param("subcategory", filters.subcategory()).param("item", filters.item())
+                .param("condition", filters.condition() == null ? null : filters.condition().name())
+                .param("saleType", filters.saleType() == null ? null : filters.saleType().name())
+                .param("minPrice", filters.minPrice()).param("maxPrice", filters.maxPrice());
+    }
+
+    public List<MarketplaceItem> marketplaceCatalog() {
+        return db.sql("select code, category, subcategory, item from listings.marketplace_item order by category, subcategory, item")
+                .query(MarketplaceItem.class).list();
+    }
+
+    public boolean marketplaceItemExists(String code) {
+        return db.sql("select exists (select 1 from listings.marketplace_item where code = :code)")
+                .param("code", code).query(Boolean.class).single();
     }
 
     public MaterialFilters materialFilters(UUID institution) {
@@ -116,8 +160,8 @@ public class ListingRepository {
 
     public void insert(Listing listing) {
         values(db.sql("""
-                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type)
-                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count, :kind, :semester, :condition, :branch, :customMaterialType)
+                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type, marketplace_item_code, brand_model, sale_type)
+                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count, :kind, :semester, :condition, :branch, :customMaterialType, :marketplaceItemCode, :brandModel, :saleType)
                 """), listing).update();
     }
 
@@ -125,7 +169,9 @@ public class ListingRepository {
         values(db.sql("""
                 update listings.listing set scope = :scope, institution_id = :college, title = :title,
                     description = :description, subject = :subject, price_minor = :price, asset_id = :asset,
-                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, branch = :branch, custom_material_type = :customMaterialType, status = case when status = 'APPROVED' then status else 'DRAFT' end, revision = revision + 1
+                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, branch = :branch, custom_material_type = :customMaterialType,
+                    marketplace_item_code = :marketplaceItemCode, brand_model = :brandModel, sale_type = :saleType,
+                    status = case when status = 'APPROVED' then status else 'DRAFT' end, revision = revision + 1
                 where id = :id and owner_id = :owner
                 """), listing).update();
     }
@@ -162,6 +208,8 @@ public class ListingRepository {
                 .param("subject", listing.subject()).param("price", listing.priceMinor()).param("asset", listing.assetId())
                 .param("semester", listing.semester()).param("condition", listing.itemCondition() == null ? null : listing.itemCondition().name())
                 .param("branch", listing.branch()).param("customMaterialType", listing.customMaterialType())
+                .param("marketplaceItemCode", listing.marketplaceItemCode()).param("brandModel", listing.brandModel())
+                .param("saleType", listing.saleType() == null ? null : listing.saleType().name())
                 .param("kind", listing.materialType() == null ? null : listing.materialType().name())
                 .param("location", listing.pickupLocation()).param("place", listing.pickupPlaceId()).param("count", listing.extraPhotoCount());
     }
