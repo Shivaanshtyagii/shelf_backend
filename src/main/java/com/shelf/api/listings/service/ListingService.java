@@ -54,8 +54,9 @@ public class ListingService implements ListingAccess {
     private ListingPageResponse discover(Scope scope, Member member, ListingSearch query) {
         var institution = member == null ? null : campuses.requireCampus(member.id());
         var results = listings.discover(scope, institution, query);
+        long total = listings.countDiscovery(scope, institution, query);
         return new ListingPageResponse(results.stream().limit(query.size()).map(ListingPageResponse.Card::from).toList(), query.page(),
-                results.size() > query.size(), scope == Scope.CAMPUS_MATERIALS ? listings.materialFilters(institution) : null);
+                (long) (query.page() + 1) * query.size() < total, Math.ceilDiv(total, query.size()), scope == Scope.CAMPUS_MATERIALS ? listings.materialFilters(institution) : null);
     }
 
     public LibraryCounts counts(Principal principal) {
@@ -112,6 +113,12 @@ public class ListingService implements ListingAccess {
         requireCampusMaterial(input.scope(), branch, input.semester(), input.assetId());
         if (input.publish()) requirePublicationDetails(input.scope(), input.assetId(), location);
 
+        String customMaterialType = null;
+        if (input.materialType() == Listing.MaterialType.OTHER) {
+            customMaterialType = input.customMaterialType() == null ? "" : input.customMaterialType().strip();
+            if (physical || customMaterialType.isBlank()) throw DomainException.badRequest("Enter a custom material type.");
+        }
+
         var previousAsset = previous == null ? null : previous.assetId();
         if (input.assetId() != null && Objects.equals(previousAsset, input.assetId())) {
             assets.requireClean(input.assetId(), owner, kind(input.scope()));
@@ -124,7 +131,7 @@ public class ListingService implements ListingAccess {
         var listing = new Listing(id == null ? UUID.randomUUID() : id, owner, input.scope(), college,
                 input.title().strip(), input.description().strip(), subject, input.priceMinor(),
                 input.assetId(), Status.DRAFT, 1, null, location, physical && location != null && !location.isBlank() ? input.pickupPlaceId() : null, photos.size(), physical ? null : input.materialType(),
-                input.scope() == Scope.CAMPUS_MATERIALS ? input.semester() : null, physical ? input.itemCondition() : null, branch);
+                input.scope() == Scope.CAMPUS_MATERIALS ? input.semester() : null, physical ? input.itemCondition() : null, branch, customMaterialType);
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
         if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);

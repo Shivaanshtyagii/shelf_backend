@@ -17,15 +17,13 @@ import java.util.UUID;
 @Repository
 public class ListingRepository {
     private static final String COLUMNS = """
-            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch
+            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type
             """;
     private final JdbcClient db;
 
     ListingRepository(JdbcClient db) { this.db = db; }
 
     public List<Listing> discover(Scope scope, UUID institution, ListingSearch query) {
-        var term = query.q().strip();
-        var subject = query.subject().strip().toLowerCase(Locale.ROOT);
         var order = switch (query.sort()) {
             case PRICE_LOW -> "price_minor, published_at desc, id";
             case PRICE_HIGH -> "price_minor desc, published_at desc, id";
@@ -35,7 +33,19 @@ public class ListingRepository {
                     similarity(title, :term) desc, published_at desc, id
                     """;
         };
-        return db.sql("select " + COLUMNS + """
+        return discoveryQuery("select " + COLUMNS, " order by " + order + " limit :limit offset :offset", scope, institution, query)
+                .param("limit", query.size()).param("offset", (long) query.page() * query.size())
+                .query(Listing.class).list();
+    }
+
+    public long countDiscovery(Scope scope, UUID institution, ListingSearch query) {
+        return discoveryQuery("select count(*)", "", scope, institution, query).query(Long.class).single();
+    }
+
+    private JdbcClient.StatementSpec discoveryQuery(String select, String suffix, Scope scope, UUID institution, ListingSearch query) {
+        var term = query.q().strip();
+        var subject = query.subject().strip().toLowerCase(Locale.ROOT);
+        return db.sql(select + " " + """
                 from listings.listing
                 where status = 'APPROVED' and scope = :scope
                   and (cast(:institution as uuid) is null or institution_id = :institution)
@@ -45,15 +55,12 @@ public class ListingRepository {
                   and (:subject = '' or lower(subject) = :subject)
                   and (:term = '' or search_document @@ websearch_to_tsquery('simple', :term)
                        or title % :term or title ilike :prefix escape '!')
-                order by
-                """ + order + " limit :limit offset :offset")
+                """ + suffix)
                 .param("scope", scope.name()).param("institution", institution)
                 .param("kind", query.materialType() == null ? null : query.materialType().name())
                 .param("branch", query.branch().strip()).param("semester", query.semester())
                 .param("subject", subject).param("term", term)
-                .param("prefix", term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")
-                .param("limit", query.size() + 1).param("offset", query.page() * query.size())
-                .query(Listing.class).list();
+                .param("prefix", term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
     }
 
     public MaterialFilters materialFilters(UUID institution) {
@@ -109,8 +116,8 @@ public class ListingRepository {
 
     public void insert(Listing listing) {
         values(db.sql("""
-                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch)
-                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count, :kind, :semester, :condition, :branch)
+                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type)
+                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count, :kind, :semester, :condition, :branch, :customMaterialType)
                 """), listing).update();
     }
 
@@ -118,7 +125,7 @@ public class ListingRepository {
         values(db.sql("""
                 update listings.listing set scope = :scope, institution_id = :college, title = :title,
                     description = :description, subject = :subject, price_minor = :price, asset_id = :asset,
-                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, branch = :branch, status = case when status = 'APPROVED' then status else 'DRAFT' end, revision = revision + 1
+                    pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, branch = :branch, custom_material_type = :customMaterialType, status = case when status = 'APPROVED' then status else 'DRAFT' end, revision = revision + 1
                 where id = :id and owner_id = :owner
                 """), listing).update();
     }
@@ -154,7 +161,7 @@ public class ListingRepository {
                 .param("college", listing.institutionId()).param("title", listing.title()).param("description", listing.description())
                 .param("subject", listing.subject()).param("price", listing.priceMinor()).param("asset", listing.assetId())
                 .param("semester", listing.semester()).param("condition", listing.itemCondition() == null ? null : listing.itemCondition().name())
-                .param("branch", listing.branch())
+                .param("branch", listing.branch()).param("customMaterialType", listing.customMaterialType())
                 .param("kind", listing.materialType() == null ? null : listing.materialType().name())
                 .param("location", listing.pickupLocation()).param("place", listing.pickupPlaceId()).param("count", listing.extraPhotoCount());
     }

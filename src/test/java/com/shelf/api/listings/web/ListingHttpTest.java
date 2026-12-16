@@ -29,6 +29,32 @@ class ListingHttpTest extends HttpTestSupport {
     }
 
     @Test
+    void customMaterialTypePersistsAndDiscoveryCountsFilteredPages() throws Exception {
+        var seller = member("custom-material-seller", collegeA);
+        var fields = new HashMap<String, Object>(Map.of("scope", "EXPLORE", "title", "Custom material",
+                "materialType", "OTHER", "subject", "Circuits", "description", "Reference material", "revision", 0));
+        assertThat(seller.browser().post("/listings", fields).statusCode()).isEqualTo(400);
+        fields.put("customMaterialType", "  Formula sheet  ");
+        var created = seller.browser().post("/listings", fields);
+        assertThat(created.statusCode()).isEqualTo(200);
+        var draft = JSON.readTree(created.body());
+        var id = draft.get("id").asText();
+        var persisted = JSON.readTree(seller.browser().get("/listings/" + id).body());
+        assertThat(persisted.get("customMaterialType").asText()).isEqualTo("Formula sheet");
+
+        var subject = "pagination-" + id;
+        db.sql("update listings.listing set status = 'APPROVED', subject = :subject where id = cast(:id as uuid)")
+                .param("subject", subject).param("id", id).update();
+        var second = listing(seller.id(), null, "EXPLORE", "APPROVED");
+        db.sql("update listings.listing set subject = :subject where id = :id")
+                .param("subject", subject).param("id", second).update();
+        var page = JSON.readTree(guest.get("/explore?subject=" + subject + "&size=1&page=1").body());
+        assertThat(page.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(page.get("items").size()).isEqualTo(1);
+        assertThat(page.get("hasNext").asBoolean()).isFalse();
+    }
+
+    @Test
     void campusMaterialsRequireVerificationAndCompleteDetails() throws Exception {
         var seller = member("branch-seller", collegeA);
         var fields = new HashMap<String, Object>(Map.of(

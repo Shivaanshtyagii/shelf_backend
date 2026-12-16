@@ -31,7 +31,7 @@ class MarketplaceController {
     ListingPageResponse explore(@RequestParam(defaultValue = "") @Size(max = 120) String q,
                              @RequestParam(defaultValue = "") @Size(max = 80) String subject,
                              @RequestParam(defaultValue = "RELEVANCE") ListingSearch.Sort sort,
-                             @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
+                             @RequestParam(defaultValue = "0") @Min(0) @Max(100000000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
         return marketplace.explore(new ListingSearch(q, subject, sort, page, size, null, "", null));
     }
@@ -44,7 +44,7 @@ class MarketplaceController {
                              @RequestParam(defaultValue = "") @Size(max = 120) String q,
                              @RequestParam(defaultValue = "") @Size(max = 80) String subject,
                              @RequestParam(defaultValue = "NEWEST") ListingSearch.Sort sort,
-                             @RequestParam(defaultValue = "0") @Min(0) @Max(1000) int page,
+                             @RequestParam(defaultValue = "0") @Min(0) @Max(100000000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
         return marketplace.campus(scope, principal, new ListingSearch(q, subject, sort, page, size, materialType, branch, semester));
     }
@@ -139,10 +139,10 @@ class MarketplaceController {
                  @NotBlank @Size(max = 2000) String description, @Size(max = 80) String subject,
                  @Min(0) @Max(10_000_000) Integer priceMinor, UUID assetId, @Min(0) int revision,
                  @Size(max = 240) String pickupLocation, @Size(max = 512) String pickupPlaceId, @Size(max = 11) List<@NotNull UUID> extraPhotoIds, Boolean publish, Listing.MaterialType materialType, @Min(1) @Max(99) Integer semester, Listing.ItemCondition itemCondition,
-                 @Size(max = 160) String branch) {
+                 @Size(max = 160) String branch, @Size(max = 80) String customMaterialType) {
         ListingDraft toDraft() {
             return new ListingDraft(scope, title, description, subject, priceMinor == null ? 0 : priceMinor,
-                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition, branch);
+                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition, branch, customMaterialType);
         }
     }
     record RevisionRequest(@Min(1) int revision) {}
