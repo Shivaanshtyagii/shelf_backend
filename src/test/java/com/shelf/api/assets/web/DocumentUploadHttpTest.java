@@ -74,6 +74,24 @@ class DocumentUploadHttpTest extends HttpTestSupport {
     }
 
     @Test
+    void onlyChatParticipantsCanDownloadAnAttachment() throws Exception {
+        var peer = member("chat-peer", collegeA);
+        var stranger = member("chat-stranger", collegeA);
+        var photo = UUID.randomUUID();
+        assertThat(assets.reserve(photo, ownerId, "assets/" + photo, "image/png", 64, Kind.PHOTO)).isTrue();
+        assets.finish(photo, true);
+        var thread = "/messages/" + peer.id();
+        assertThat(owner.post(thread, Map.of("attachment", photo, "filename", "diagram.png")).statusCode()).isEqualTo(200);
+        var file = "/messages/files/" + JSON.readTree(owner.get(thread).body()).get(0).get("id").asLong();
+        assertThat(stranger.browser().get(file).statusCode()).isEqualTo(404);
+        assertThat(owner.get(file).statusCode()).isEqualTo(302);
+        var download = peer.browser().get(file);
+        assertThat(download.statusCode()).isEqualTo(302);
+        assertThat(download.headers().firstValue("location")).contains("https://storage.invalid/assets/" + photo);
+        assertThat(download.headers().firstValue("cache-control").orElseThrow()).contains("no-store");
+    }
+
+    @Test
     void onlyTheOwnerCanSetAndReadTheirSavedProfilePhoto() throws Exception {
         var stranger = member("other-member", collegeB).browser();
         var path = "/account/profile/photo";
