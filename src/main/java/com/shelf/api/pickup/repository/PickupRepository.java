@@ -32,11 +32,18 @@ public class PickupRepository {
                 .query(PickupRequest.class).optional();
     }
 
-    public List<PickupRequest> forParticipant(UUID member, UUID college) {
-        return db.sql("select " + DETAILS + """
+    public List<PickupRequest> forParticipant(UUID member, UUID college, UUID peer) {
+        var query = "select " + DETAILS + """
                 from pickup.request where (buyer_id = :member or seller_id = :member) and institution_id = :campus
-                order by created_at desc limit 100
-                """).param("member", member).param("campus", college).query(PickupRequest.class).list();
+                """;
+        if (peer != null) query += """
+                and ((buyer_id = :member and seller_id = :peer) or (seller_id = :member and buyer_id = :peer))
+                and status in ('REQUESTED', 'ACCEPTED')
+                """;
+        var statement = db.sql(query + " order by created_at desc, id limit 100")
+                .param("member", member).param("campus", college);
+        if (peer != null) statement.param("peer", peer);
+        return statement.query(PickupRequest.class).list();
     }
 
     public Optional<PickupRequest> lockForParticipant(UUID id, UUID member, UUID college) {

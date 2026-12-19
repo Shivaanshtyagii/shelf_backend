@@ -129,13 +129,20 @@ public class ListingRepository {
                 .param("asset", asset).query(Listing.class).optional();
     }
 
-    public LibraryCounts counts(UUID owner) {
+    public LibraryCounts counts(UUID owner, UUID campus) {
         return db.sql("""
                 select count(*) filter (where status = 'APPROVED') as published,
                        count(*) filter (where status in ('DRAFT','REJECTED','ARCHIVED')) as drafts,
-                       count(*) filter (where status = 'PENDING') as pending
-                from listings.listing where owner_id = :owner
-                """).param("owner", owner).query(LibraryCounts.class).single();
+                       count(*) filter (where status = 'PENDING') as pending,
+                       (select count(*)
+                """ + NoteCommunityRepository.VISIBLE_BOOKMARKS + """
+                       ) as saved,
+                       coalesce(sum(a.views),0) as views,
+                       (select count(*) from listings.follow where author=:member) as followers,
+                       (select count(*) from listings.follow where follower=:member) as following
+                from listings.listing l left join listings.note_activity a on a.listing=l.id
+                where l.owner_id = :member
+                """).param("member", owner).param("campus", campus).query(LibraryCounts.class).single();
     }
 
     public List<Listing> minePage(UUID owner, boolean drafts, int page, String title, Scope scope) {

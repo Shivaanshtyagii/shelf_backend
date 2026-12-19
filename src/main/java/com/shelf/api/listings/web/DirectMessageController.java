@@ -1,7 +1,6 @@
 package com.shelf.api.listings.web;
 
 import com.shelf.api.accounts.api.Accounts;
-import com.shelf.api.common.error.DomainException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -27,6 +26,16 @@ class DirectMessageController {
     @PostMapping("/messages/{recipient}")
     void send(@PathVariable UUID recipient, Principal p,@Valid @RequestBody Message message) {
         messaging.send(accounts.current(p).id(),recipient,message.body());
+    }
+
+    @GetMapping("/messages/unread")
+    long unread(Principal p) {
+        return messaging.unread(accounts.current(p).id());
+    }
+
+    @PostMapping("/messages/{peer}/read")
+    void read(Principal p, @PathVariable UUID peer, @RequestParam long through) {
+        messaging.read(accounts.current(p).id(), peer, through);
     }
 
     @GetMapping("/messages")

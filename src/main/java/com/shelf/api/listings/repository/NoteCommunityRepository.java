@@ -2,6 +2,7 @@ package com.shelf.api.listings.repository;
 
 import com.shelf.api.listings.api.Listing;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -10,10 +11,17 @@ import java.util.UUID;
 
 @Repository
 public class NoteCommunityRepository {
+    static final String VISIBLE_BOOKMARKS = """
+            from listings.bookmark b join listings.listing l on l.id = b.listing
+            where b.member = :member and l.status = 'APPROVED'
+              and (l.scope = 'EXPLORE' or (l.scope = 'CAMPUS_MATERIALS' and l.institution_id = :campus))
+            """;
     private final JdbcTemplate db;
+    private final JdbcClient queries;
 
     public NoteCommunityRepository(JdbcTemplate db) {
         this.db = db;
+        this.queries = JdbcClient.create(db);
     }
 
     public void recordView(UUID id) {
@@ -55,12 +63,9 @@ public class NoteCommunityRepository {
     }
 
     public List<Map<String, Object>> saved(UUID member, UUID campus, int offset) {
-        return db.queryForList("""
-            select l.id, l.title from listings.bookmark b join listings.listing l on l.id=b.listing
-            where b.member=? and l.status='APPROVED' and
-              (l.scope='EXPLORE' or (l.scope='CAMPUS_MATERIALS' and l.institution_id=?))
-            order by b.created_at desc, l.id limit 50 offset ?
-            """, member, campus, offset);
+        return queries.sql("select l.id, l.title " + VISIBLE_BOOKMARKS + """
+            order by b.created_at desc, l.id limit 50 offset :offset
+            """).param("member", member).param("campus", campus).param("offset", offset).query().listOfRows();
     }
 
     public void follow(UUID viewer, UUID author, boolean enabled) {
