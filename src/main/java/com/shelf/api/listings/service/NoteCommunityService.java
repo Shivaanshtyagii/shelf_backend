@@ -1,0 +1,95 @@
+package com.shelf.api.listings.service;
+
+import com.shelf.api.accounts.api.Accounts;
+import com.shelf.api.assets.api.Assets;
+import com.shelf.community.Ratings;
+import com.shelf.api.accounts.api.ProfileCampuses;
+import com.shelf.api.common.error.DomainException;
+import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.ListingResponse;
+import com.shelf.api.listings.repository.NoteCommunityRepository;
+import org.springframework.stereotype.Service;
+import java.net.URI;
+import java.security.Principal;
+import java.util.*;
+
+@Service
+public class NoteCommunityService {
+    private final NoteCommunityRepository repository;
+    private final Accounts accounts;
+    private final ListingService listings;
+    private final Ratings ratings;
+    private final Assets assets;
+    private final ProfileCampuses campuses;
+
+    public NoteCommunityService(NoteCommunityRepository repository, Accounts accounts, ListingService listings, Assets assets, ProfileCampuses campuses, Ratings ratings) {
+        this.ratings = ratings;
+        this.campuses = campuses;
+        this.assets = assets;
+        this.repository = repository;
+        this.accounts = accounts;
+        this.listings = listings;
+    }
+
+    private Listing note(UUID id, Principal principal) {
+        var row = listings.visible(id, principal == null ? null : accounts.current(principal));
+        if (row.scope() == Listing.Scope.CAMPUS_MARKETPLACE) throw DomainException.missing("Note unavailable.");
+        return row;
+    }
+
+    public Map<String,Object> detail(UUID id, Principal principal, boolean opened) {
+        var row = note(id, principal);
+        UUID viewer = principal == null ? null : accounts.current(principal).id();
+        if (opened) repository.recordView(id);
+        var author = repository.author(row.ownerId(), id, viewer);
+        var photo = (UUID) author.remove("photo_asset_id");
+        if (photo != null && assets.configured()) {
+            try {
+                author.put("photo", assets.view(photo));
+            } catch (DomainException unavailablePhoto) {
+                // The author may have replaced their photo between the two reads.
+            }
+        }
+        var file = repository.file(row.assetId());
+        var related = repository.related(row);
+        var summary = ratings.summary("listing",id,viewer);
+        author.putAll(ratings.authorSummary(row.ownerId()));
+        return Map.of("myReview", summary.myReview(), "file",file,"activity",repository.activity(id),"note",ListingResponse.from(row),"author",author,"owned",row.ownerId().equals(viewer),
+            "signedIn",viewer!=null,"related",related,
+            "distribution",summary.distribution(),"reviews",summary.reviews());
+    }
+
+    public URI download(UUID id, Principal principal) {
+        var row=note(id,principal);
+        if (row.priceMinor() > 0 && (principal == null || !row.ownerId().equals(accounts.current(principal).id()))) {
+            throw DomainException.forbidden("Only the preview is available for paid materials.");
+        }
+        var location=row.priceMinor()==0 ? listings.publicFile(id,false,0,true) : listings.attachment(id,principal,0,false);
+        repository.recordDownload(id);
+        return location;
+    }
+
+    public List<Map<String,Object>> saved(Principal principal, int offset) {
+        if (offset < 0) throw DomainException.badRequest("Invalid page offset.");
+        var member = accounts.current(principal);
+        return repository.saved(member.id(), campuses.campusOf(member.id()).orElse(null), offset);
+    }
+
+    public void rate(UUID id, Principal p, Ratings.Review review) {
+        var row=note(id,p);
+        UUID viewer=accounts.current(p).id();
+        if(viewer.equals(row.ownerId())) throw DomainException.badRequest("Choose a note by another author.");
+        ratings.submit("listing",id,viewer,review);
+    }
+
+    public void follow(UUID id, Principal p,boolean enabled) {
+        UUID author=note(id,p).ownerId(), viewer=accounts.current(p).id();
+        if(author.equals(viewer)) throw DomainException.badRequest("You cannot follow yourself.");
+        repository.follow(viewer, author, enabled);
+    }
+    public void bookmark(UUID id, Principal p,boolean enabled) {
+        note(id,p);
+        repository.bookmark(accounts.current(p).id(), id, enabled);
+    }
+
+}

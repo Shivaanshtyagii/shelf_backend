@@ -1,12 +1,13 @@
-package com.shelf.api.listings.web;
+package com.shelf.api.listings.integration;
 
-import com.shelf.community.*;
+import com.shelf.api.listings.repository.LocalCommunityStores;
+import com.shelf.community.Messaging;
+import com.shelf.community.Ratings;
 import com.shelf.api.common.error.DomainException;
 import org.springframework.context.annotation.*;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
@@ -14,15 +15,15 @@ import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 @Configuration(proxyBeanMethods=false)
 class CommunityClients {
     @Bean
-    Messaging messaging(Environment env, JdbcTemplate db) {
+    Messaging messaging(Environment env, LocalCommunityStores local) {
         String url = env.getProperty("SHELF_MESSAGING_URL","");
-        return url.isBlank() ? new MessageStore(db) : remote(Messaging.class,url,env);
+        return url.isBlank() ? local.messaging() : remote(Messaging.class,url,env);
     }
 
     @Bean
-    Ratings ratings(Environment env, JdbcTemplate db) {
+    Ratings ratings(Environment env, LocalCommunityStores local) {
         String url = env.getProperty("SHELF_RATINGS_URL","");
-        return url.isBlank() ? new RatingStore(db) : remote(Ratings.class,url,env);
+        return url.isBlank() ? local.ratings() : remote(Ratings.class,url,env);
     }
 
     private <T> T remote(Class<T> type,String url,Environment env) {
