@@ -46,10 +46,10 @@ public class PickupService {
                 .orElseThrow(() -> DomainException.conflict("This item is already reserved."));
     }
 
-    public List<PickupRequest> mine(Principal principal) {
+    public List<PickupRequest> mine(Principal principal, UUID peer) {
         var member = accounts.current(principal).id();
         return campuses.campusOf(member)
-                .map(college -> pickups.forParticipant(member, college)).orElseGet(List::of);
+                .map(college -> pickups.forParticipant(member, college, peer)).orElseGet(List::of);
     }
 
     @Transactional

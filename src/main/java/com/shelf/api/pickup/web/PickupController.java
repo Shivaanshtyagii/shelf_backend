@@ -22,8 +22,8 @@ class PickupController {
     }
 
     @GetMapping
-    List<PickupResponse> mine(Principal principal) {
-        return pickups.mine(principal).stream().map(PickupResponse::from).toList();
+    List<PickupResponse> mine(Principal principal, @RequestParam(required = false) UUID peer) {
+        return pickups.mine(principal, peer).stream().map(PickupResponse::from).toList();
     }
 
     @PostMapping

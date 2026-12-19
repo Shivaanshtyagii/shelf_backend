@@ -73,7 +73,8 @@ public class ListingService implements ListingAccess {
     }
 
     public LibraryCounts counts(Principal principal) {
-        return listings.counts(accounts.current(principal).id());
+        var owner = accounts.current(principal).id();
+        return listings.counts(owner, campuses.campusOf(owner).orElse(null));
     }
 
     public List<Listing> minePage(Principal principal, boolean drafts, int page, String title, Scope scope) {

@@ -76,6 +76,9 @@ class PickupHttpTest extends HttpTestSupport {
         var pickup = buyer.browser().post("/pickup", Map.of("listingId", goods));
         assertThat(pickup.statusCode()).isEqualTo(200);
         var id = JSON.readTree(pickup.body()).get("id").asText();
+        assertThat(buyer.browser().get("/pickup?peer=" + seller.id()).body()).contains(id);
+        assertThat(buyer.browser().get("/pickup?peer=" + outsider.id()).body()).isEqualTo("[]");
+        assertThat(outsider.browser().get("/pickup?peer=" + seller.id()).body()).isEqualTo("[]");
         assertThat(buyer.browser().post("/pickup/" + id, Map.of("status", "COLLECTED")).statusCode()).isEqualTo(409);
         assertThat(seller.browser().post("/pickup/" + id, Map.of("status", "ACCEPTED", "meetingLocation",
                 "Library entrance", "meetingTime", "2090-01-01T06:00:00Z")).statusCode()).isEqualTo(200);
