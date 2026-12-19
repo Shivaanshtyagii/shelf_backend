@@ -11,7 +11,7 @@ WorkingDirectory=/opt/shelf/backend
 EnvironmentFile=/etc/shelf/api.env
 ExecStart=/usr/bin/java -jar /opt/shelf/backend/shelf-api.jar --server.address=127.0.0.1 --server.port=8080
 Restart=on-failure
-RestartSec=5s
+RestartSec=5min
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full

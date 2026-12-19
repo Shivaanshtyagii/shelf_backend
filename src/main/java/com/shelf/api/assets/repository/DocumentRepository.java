@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import org.springframework.context.ApplicationEventPublisher;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,7 +21,10 @@ public class DocumentRepository {
     private final JdbcClient db;
     private final NamedParameterJdbcTemplate batch;
 
-    DocumentRepository(JdbcClient db, NamedParameterJdbcTemplate batch) {
+    private final ApplicationEventPublisher events;
+
+    DocumentRepository(ApplicationEventPublisher events, JdbcClient db, NamedParameterJdbcTemplate batch) {
+        this.events = events;
         this.db = db;
         this.batch = batch;
     }
@@ -68,16 +72,20 @@ public class DocumentRepository {
                 .param("id", input.documentId()).param("n", input.pageNumber()).update();
     }
 
+    public record WorkAvailable(boolean retry) {}
+
     public void uploaded(Input input, String etag) {
         db.sql("""
                 update assets.document_input set upload_status = 'UPLOADED', etag = :etag
                 where document_id = :id and page_number = :n
                 """).param("id", input.documentId()).param("n", input.pageNumber()).param("etag", etag).update();
-        db.sql("""
+        boolean queued = db.sql("""
                 update assets.document set updated_at = now(), multipart_upload_id = null,
                     upload_status = case when exists (select 1 from assets.document_input where document_id = :id
                         and etag is null) then 'UPLOADING' else 'UPLOADED' end where id = :id
-                """).param("id", input.documentId()).update();
+                returning upload_status = 'UPLOADED'
+                """).param("id", input.documentId()).query(Boolean.class).single();
+        if (queued) events.publishEvent(new WorkAvailable(false));
     }
 
     public Optional<UUID> claimWork() {
@@ -113,6 +121,7 @@ public class DocumentRepository {
     public void processingError(UUID id, boolean retry, String reason) {
         db.sql("update assets.document set upload_status = :status, updated_at = now(), error_reason = :reason where id = :id")
                 .param("id", id).param("status", retry ? "UPLOADED" : "FAILED").param("reason", retry ? null : reason).update();
+        if (retry) events.publishEvent(new WorkAvailable(true));
     }
 
     public List<UUID> cleanupCandidates() {

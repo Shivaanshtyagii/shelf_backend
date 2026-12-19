@@ -51,7 +51,7 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         for (var key : List.of("r2-account", "r2-bucket", "r2-key-id", "r2-secret", "clamav-host")) {
             config.add("shelf.assets." + key, () -> "test");
         }
-        config.add("shelf.assets.processing-delay", () -> "PT1H");
+        config.add("shelf.assets.worker-enabled", () -> System.getProperty("shelf.test.worker", "false"));
     }
 
     @BeforeEach
@@ -287,7 +287,12 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         objects.put(key, pdf);
         assets.finish(id, true);
         assertThat(assets.claim(id, ownerId, Kind.PDF)).isTrue();
-        process(id.toString());
+        if (Boolean.getBoolean("shelf.test.worker")) {
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(10))
+                    .until(() -> "READY".equals(view(id.toString()).get("status").asText()));
+        } else {
+            process(id.toString());
+        }
         var ready = view(id.toString());
         assertThat(ready.get("originalUrl").asText()).endsWith(key);
         assertThat(ready.get("previewPageCount").asInt()).isEqualTo(2);

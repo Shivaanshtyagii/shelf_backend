@@ -237,7 +237,7 @@ public class ListingService implements ListingAccess {
 
     private void requireVisible(Listing listing, Member member) {
         if (listing.status() != Status.APPROVED) throw DomainException.missing("Listing unavailable.");
-        if (listing.scope() != Scope.EXPLORE && campuses.campusOf(member.id()).filter(listing.institutionId()::equals).isEmpty()) {
+        if (listing.scope() != Scope.EXPLORE && (member == null || campuses.campusOf(member.id()).filter(listing.institutionId()::equals).isEmpty())) {
             throw DomainException.missing("Listing unavailable.");
         }
     }

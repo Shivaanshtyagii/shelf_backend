@@ -19,9 +19,10 @@ public class CollegeProofReader {
     private final RestClient client;
     private final JsonMapper json;
 
-    public CollegeProofReader(@Value("${SHELF_COLLEGE_VISION_KEY:}") String key,
+    public CollegeProofReader(@Value("${SHELF_COLLEGE_VISION_ENABLED:false}") boolean enabled,
+                             @Value("${SHELF_COLLEGE_VISION_KEY:}") String key,
                              @Value("${SHELF_COLLEGE_VISION_MODEL:gemini-2.5-flash}") String model, JsonMapper json) {
-        this.key=key; this.model=model; this.json=json;
+        this.key=enabled ? key : ""; this.model=model; this.json=json;
         var http=new SimpleClientHttpRequestFactory();
         http.setConnectTimeout(5000);
         http.setReadTimeout(30000);

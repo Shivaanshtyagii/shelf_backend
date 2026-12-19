@@ -9,6 +9,10 @@ spring:
       include-stacktrace: never
       include-binding-errors: never
   datasource:
+    hikari:
+      minimum-idle: 0
+      idle-timeout: 60000
+      keepalive-time: 0
     url: ${SHELF_DB_URL}
     username: ${SHELF_DB_USER}
     password: ${SHELF_DB_PASSWORD}
@@ -58,5 +62,5 @@ shelf:
     r2-secret: ${SHELF_R2_SECRET:}
     clamav-host: ${SHELF_CLAMAV_HOST:}
     clamav-port: ${SHELF_CLAMAV_PORT:3310}
-    account-bytes: ${SHELF_ACCOUNT_ASSET_BYTES:8000000000}
+    account-bytes: ${SHELF_ACCOUNT_ASSET_BYTES:4000000000}
     user-bytes: ${SHELF_USER_ASSET_BYTES:536870912}

@@ -173,7 +173,7 @@ public class AssetService implements Assets {
         }
     }
 
-    @Scheduled(fixedDelayString = "PT15M")
+    @Scheduled(cron = "0 0 */6 * * *")
     void purgeExpired() {
         if (!configured()) return;
         for (var asset : files.expired()) {

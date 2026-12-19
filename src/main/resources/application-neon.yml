@@ -1,6 +1,10 @@
 # Application queries use the pooled JDBC datasource from application.yml.
 # Schema migrations need a direct connection with a session-level lock.
 spring:
+  autoconfigure:
+    # Neon Auth uses bearer tokens; JDBC sessions would query the database every minute
+    # to delete expired sessions and prevent the compute from scaling to zero.
+    exclude: org.springframework.boot.session.jdbc.autoconfigure.JdbcSessionAutoConfiguration
   flyway:
     url: ${SHELF_DB_DIRECT_URL:${SPRING_FLYWAY_URL}}
     user: ${SHELF_DB_DIRECT_USER:${SPRING_FLYWAY_USER}}

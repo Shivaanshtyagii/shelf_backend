@@ -22,7 +22,7 @@ function start() {
   // Prefer a fresh CLI pull. Keep existing installations with a root env file working.
   const file = [tooling, root].flatMap(dir => [".env", ".env.local"].map(name => join(dir, name))).find(existsSync);
   const config = { ...(file && parseEnv(readFileSync(file, "utf8"))), ...process.env };
-  if (!config.NEON_BRANCH || config.NEON_BRANCH === "production") {
+  if (!config.NEON_BRANCH || /^(main|production|prod)$/i.test(config.NEON_BRANCH.trim())) {
     console.error("Run this local launcher with Neon variables pulled from a development branch.");
     process.exitCode = 1;
     return;

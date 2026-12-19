@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.context.ApplicationEventPublisher;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,7 +17,10 @@ public class AssetRepository {
     private final JdbcClient db;
     private final AssetProperties properties;
 
-    AssetRepository(JdbcClient db, AssetProperties properties) {
+    private final ApplicationEventPublisher events;
+
+    AssetRepository(ApplicationEventPublisher events, JdbcClient db, AssetProperties properties) {
+        this.events = events;
         this.db = db;
         this.properties = properties;
     }
@@ -55,11 +59,12 @@ public class AssetRepository {
         db.sql("update assets.file set state = :state where id = :id and state = 'UPLOADING'")
                 .param("state", uploaded ? "CLEAN" : "PURGING").param("id", id).update();
         if (uploaded) {
-            db.sql("""
+            int queued = db.sql("""
                     insert into assets.document(id, document_type, upload_status, primary_storage_key, total_size_bytes)
                     select id, 'PDF', 'UPLOADED', storage_key, byte_size from assets.file
                     where id = :id and kind = 'PDF' and state = 'CLEAN' on conflict do nothing
                     """).param("id", id).update();
+            if (queued > 0) events.publishEvent(new DocumentRepository.WorkAvailable(false));
         }
     }
 

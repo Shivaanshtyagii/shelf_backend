@@ -24,6 +24,12 @@ import static org.mockito.Mockito.when;
         "shelf.neon.base-url=https://auth.example.invalid/db/auth",
         "shelf.neon.jwks=https://auth.example.invalid/db/auth/.well-known/jwks.json"})
 class NeonProfileHttpTest extends TestcontainersConfig {
+    @Test
+    void bearerAuthHasNoJdbcSessionCleanup(@org.springframework.beans.factory.annotation.Autowired
+            org.springframework.context.ApplicationContext context) {
+        assertThat(context.getBeanNamesForType(org.springframework.session.jdbc.JdbcIndexedSessionRepository.class)).isEmpty();
+    }
+
     @LocalServerPort int port;
     @MockitoBean JwtConsumer verifier;
 
