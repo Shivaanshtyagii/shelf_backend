@@ -9,6 +9,40 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class NoteCommunityHttpTest extends HttpTestSupport {
     @Test
+    void searchDeliveryAndPrivateFiles() throws Exception {
+        var sender = member("chatwriter", collegeA);
+        var recipient = member("chatpeer" + collegeA.toString().substring(0,8), collegeA);
+        var other = member("other", collegeB);
+        var person = JSON.readTree(sender.browser().get("/messages/people?q=chatpeer" + collegeA.toString().substring(0,8)).body()).get(0);
+        assertThat(person.has("email")).isFalse();
+        var handle = person.get("username").asText();
+        assertThat(sender.browser().get("/messages/people?q=@" + handle).body()).contains(recipient.id().toString());
+        assertThat(recipient.browser().get("/messages/people?q=@" + handle).body()).isEqualTo("[]");
+        var asset = java.util.UUID.randomUUID();
+        db.sql("""
+                insert into assets.file(id,owner_id,storage_key,media_type,byte_size,kind,state)
+                values (:id,:owner,:key,'image/png',23,'PHOTO','CLEAN')
+                """).param("id", asset).param("owner", sender.id()).param("key", asset.toString()).update();
+        var path = "/messages/" + recipient.id();
+        var file = Map.of("attachment", asset, "filename", "notes.png");
+        assertThat(other.browser().post(path, file).statusCode()).isEqualTo(400);
+        assertThat(sender.browser().post(path, file).statusCode()).isEqualTo(200);
+        assertThat(sender.browser().post(path, file).statusCode()).isEqualTo(400);
+        var entry = JSON.readTree(sender.browser().get(path).body()).get(0);
+        assertThat(entry.get("filename").asText()).isEqualTo("notes.png");
+        assertThat(entry.get("delivered").asBoolean()).isFalse();
+        long id = entry.get("id").asLong();
+        assertThat(other.browser().get("/messages/files/" + id).statusCode()).isEqualTo(404);
+        var receipt = "/messages/delivered";
+        assertThat(other.browser().post(receipt, Map.of("ids", java.util.List.of(id))).statusCode()).isEqualTo(200);
+        assertThat(sender.browser().get(path).body()).contains("\"delivered\":false");
+        assertThat(recipient.browser().post(receipt, Map.of("ids", java.util.List.of(id))).statusCode()).isEqualTo(200);
+        assertThat(sender.browser().get(path).body()).contains("\"delivered\":true", "\"unread\":true");
+        recipient.browser().post("/messages/" + sender.id() + "/read?through=" + id, Map.of());
+        assertThat(sender.browser().get(path).body()).contains("\"delivered\":true", "\"unread\":false");
+    }
+
+    @Test
     void noteInteractionsRespectVisibilityAndPrivateRecipients() throws Exception {
         var author = member("note-author", collegeA);
         var reader = member("note-reader", collegeA);

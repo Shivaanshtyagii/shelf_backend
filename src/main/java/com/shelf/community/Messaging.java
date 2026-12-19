@@ -6,8 +6,16 @@ import org.springframework.web.service.annotation.*;
 
 @HttpExchange("/v1/messages")
 public interface Messaging {
+    record Draft(String body, UUID attachment, String filename) {}
+
+    @GetExchange("/people")
+    List<Map<String,Object>> people(@RequestParam("viewer") UUID viewer, @RequestParam("q") String query);
+    @PostExchange("/delivered")
+    void delivered(@RequestParam("viewer") UUID viewer, @RequestBody List<Long> ids);
+    @GetExchange("/files/{id}")
+    UUID file(@RequestParam("viewer") UUID viewer, @PathVariable("id") long id);
     @PostExchange("/{peer}")
-    void send(@RequestParam("viewer") UUID viewer, @PathVariable("peer") UUID peer, @RequestBody String text);
+    void send(@RequestParam("viewer") UUID viewer, @PathVariable("peer") UUID peer, @RequestBody Draft draft);
     @GetExchange("/unread")
     long unread(@RequestParam("viewer") UUID viewer);
     @PostExchange("/{peer}/read")
