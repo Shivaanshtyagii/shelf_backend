@@ -74,6 +74,33 @@ class DocumentUploadHttpTest extends HttpTestSupport {
     }
 
     @Test
+    void chatShowsOnlyTheCurrentProfilePhoto() throws Exception {
+        var peer = member("avatar-peer", collegeA);
+        var photo = UUID.randomUUID();
+        assertThat(assets.reserve(photo, ownerId, "assets/" + photo, "image/png", 64, Kind.PHOTO)).isTrue();
+        assets.finish(photo, true);
+        assertThat(owner.put("/account/profile/photo", Map.of("assetId", photo)).statusCode()).isEqualTo(204);
+        var path = "/messages/people/" + ownerId + "/photo/" + photo;
+        assertThat(guest.get(path).statusCode()).isEqualTo(401);
+        var profilePath = "/messages/people/" + ownerId;
+        assertThat(guest.get(profilePath).statusCode()).isEqualTo(401);
+        var profileResponse = peer.browser().get(profilePath);
+        assertThat(profileResponse.statusCode()).isEqualTo(200);
+        var profile = JSON.readTree(profileResponse.body());
+        assertThat(profile.get("displayName").asText()).isEqualTo("uploader");
+        assertThat(profile.get("photoAssetId").asText()).isEqualTo(photo.toString());
+        assertThat(profile.has("email")).isFalse();
+        assertThat(peer.browser().get(path).headers().firstValue("location"))
+                .contains("https://storage.invalid/assets/" + photo);
+        assertThat(peer.browser().get("/messages/people/" + peer.id() + "/photo/" + photo).statusCode()).isEqualTo(404);
+        assertThat(owner.post("/messages/" + peer.id(), Map.of("body", "Hi")).statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(peer.browser().get("/messages").body()).get(0).get("photo_asset_id").asText())
+                .isEqualTo(photo.toString());
+        assertThat(JSON.readTree(peer.browser().get("/messages/" + ownerId).body()).get(0).get("peer_photo_asset_id").asText())
+                .isEqualTo(photo.toString());
+    }
+
+    @Test
     void onlyChatParticipantsCanDownloadAnAttachment() throws Exception {
         var peer = member("chat-peer", collegeA);
         var stranger = member("chat-stranger", collegeA);

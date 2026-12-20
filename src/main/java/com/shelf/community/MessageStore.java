@@ -13,10 +13,27 @@ public class MessageStore implements Messaging {
         if (term.length() < 2 || term.length() > 80) return List.of();
         String prefix = term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         return db.queryForList("""
-            select id, display_name, username from accounts.member
+            select id, display_name, username, photo_asset_id from accounts.member
             where id <> ? and (username like ? escape '!' or lower(display_name) like ? escape '!')
             order by (username = ?) desc, lower(display_name), username limit 10
             """, viewer, prefix, prefix, term);
+    }
+
+    public Person person(UUID peer) {
+        return db.query("""
+            select id, display_name, username, photo_asset_id from accounts.member where id=?
+            """, (row, index) -> new Person(row.getObject("id", UUID.class), row.getString("display_name"),
+                row.getString("username"), row.getObject("photo_asset_id", UUID.class)), peer)
+            .stream().findFirst()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Member unavailable."));
+    }
+
+    public void requirePhoto(UUID peer, UUID asset) {
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from accounts.member where id=? and photo_asset_id=?)
+            """, Boolean.class, peer, asset))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Profile photo unavailable.");
+        }
     }
 
     public void send(UUID sender, UUID recipient, Draft draft) {
@@ -85,7 +102,7 @@ public class MessageStore implements Messaging {
                 group by peer
                 order by max(id) desc limit 50 offset ?
             )
-            select d.id, latest.peer, latest.delivery_id, d.body, d.sent_at, m.display_name, d.filename,
+            select d.id, latest.peer, latest.delivery_id, d.body, d.sent_at, m.display_name, m.photo_asset_id, d.filename,
                    d.sender<>latest.peer outgoing, d.delivered, d.unread,
                    (select count(*) from listings.direct_message
                     where recipient=? and sender=latest.peer and unread) unread_count
@@ -97,7 +114,7 @@ public class MessageStore implements Messaging {
 
     public List<Map<String,Object>> conversation(UUID viewer, UUID peer, long before) {
         return db.queryForList("""
-            select d.id, d.body, d.sent_at, d.sender=? outgoing, d.delivered, d.unread, d.filename, m.display_name, p.display_name peer_name
+            select d.id, d.body, d.sent_at, d.sender=? outgoing, d.delivered, d.unread, d.filename, m.display_name, p.display_name peer_name, p.photo_asset_id peer_photo_asset_id
             from (
                 (select id, body, sent_at, sender, delivered, unread, filename from listings.direct_message
                  where sender=? and recipient=? and id < ? order by id desc limit 50)

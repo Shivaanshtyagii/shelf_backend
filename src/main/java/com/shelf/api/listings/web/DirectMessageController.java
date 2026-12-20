@@ -32,6 +32,20 @@ class DirectMessageController {
         return messaging.people(accounts.current(p).id(), q);
     }
 
+    @GetMapping("/messages/people/{peer}")
+    Messaging.Person person(Principal p, @PathVariable UUID peer) {
+        accounts.current(p);
+        return messaging.person(peer);
+    }
+
+    @GetMapping("/messages/people/{peer}/photo/{asset}")
+    ResponseEntity<Void> photo(Principal p, @PathVariable UUID peer, @PathVariable UUID asset) {
+        accounts.current(p);
+        messaging.requirePhoto(peer, asset);
+        return ResponseEntity.status(302).cacheControl(CacheControl.noStore())
+                .location(assets.view(asset)).build();
+    }
+
     record Delivery(@jakarta.validation.constraints.NotNull @Size(min=1, max=50) List<Long> ids) {}
 
     @PostMapping("/messages/delivered")
