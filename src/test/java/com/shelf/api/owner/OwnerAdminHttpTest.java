@@ -23,7 +23,7 @@ class OwnerAdminHttpTest extends HttpTestSupport {
         assertThat(guest.get("/owner/access").body()).isEqualTo("{\"allowed\":false}");
         assertThat(guest.get("/owner/users").statusCode()).isEqualTo(401);
 
-        var owner = new Browser();
+        var owner = guest;
         assertThat(owner.post("/auth/login", Map.of("email", ownerEmail, "password", PASSWORD)).statusCode()).isEqualTo(200);
         assertThat(owner.get("/owner/access").body()).isEqualTo("{\"allowed\":true}");
         var moderator = moderator();
@@ -55,7 +55,7 @@ class OwnerAdminHttpTest extends HttpTestSupport {
         assertThat(JSON.readTree(latest.body()).at("/items/0/title").asText()).isEqualTo("New title");
         assertThat(seller.browser().post("/messages/" + other.id(), Map.of("body", "Keep this chat")).statusCode()).isEqualTo(200);
         assertThat(owner.delete(listingPath).statusCode()).isEqualTo(204);
-        assertThat(guest.get("/notes/" + published).statusCode()).isEqualTo(404);
+        assertThat(other.browser().get("/notes/" + published).statusCode()).isEqualTo(404);
         assertThat(owner.delete(sellerPath).statusCode()).isEqualTo(204);
 
         assertThat(seller.browser().get("/auth/me").statusCode()).isEqualTo(401);
