@@ -2,16 +2,12 @@ package com.shelf.api.accounts.web;
 
 import com.shelf.api.accounts.api.Accounts;
 import com.shelf.api.accounts.integration.CollegeProofReader;
-import com.shelf.api.accounts.domain.CollegeCheck;
 import com.shelf.api.accounts.service.CollegeVerification;
 import com.shelf.api.common.error.DomainException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.http.*;
 import java.io.IOException;
 import java.security.Principal;
-import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/account/college-verification")
@@ -22,10 +18,11 @@ class CollegeVerificationController {
     CollegeVerificationController(Accounts accounts,CollegeVerification verification,CollegeProofReader reader) {
         this.accounts=accounts; this.verification=verification; this.reader=reader;
     }
-    record Status(String code,String college,String status,String method,String reason,String suggestedEmail) {}
+    record Status(String code,String college,String status,String method,String reason,String suggestedEmail,
+                  boolean studentIdAvailable) {}
     @GetMapping Status status(Principal p) {
         var s=verification.state(accounts.current(p).id());
-        return new Status(s.code(),s.college(),s.status(),s.method(),s.reason(),s.suggestedEmail());
+        return new Status(s.code(),s.college(),s.status(),s.method(),s.reason(),s.suggestedEmail(),reader.isAvailable());
     }
     record Email(String email) {}
     record Otp(String otp) {}
@@ -36,6 +33,7 @@ class CollegeVerificationController {
     }
     @DeleteMapping void reset(Principal p) { verification.reset(accounts.current(p).id()); }
     @PostMapping("/proof") void proof(Principal p,@RequestParam MultipartFile file) throws IOException {
+        if(!reader.isAvailable()) throw DomainException.unavailable("Student ID verification is currently unavailable.");
         var id=accounts.current(p).id();
         var state=verification.state(id);
         if(state.code()==null || state.fullName()==null || state.fullName().isBlank()) throw DomainException.badRequest("Save your full name and college in Edit profile first.");

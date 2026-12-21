@@ -132,6 +132,19 @@ public abstract class HttpTestSupport extends TestcontainersConfig {
                     .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(value))));
         }
 
+        public HttpResponse<String> postPdf(String path, String content) throws Exception {
+            var csrf = JSON.readTree(get("/auth/csrf").body());
+            String boundary = "ShelfTest" + UUID.randomUUID();
+            String body = "--" + boundary + "\r\n"
+                    + "Content-Disposition: form-data; name=\"file\"; filename=\"proof.pdf\"\r\n"
+                    + "Content-Type: application/pdf\r\n\r\n"
+                    + content + "\r\n--" + boundary + "--\r\n";
+            return send(HttpRequest.newBuilder(uri(path))
+                    .header(csrf.get("header").asText(), csrf.get("token").asText())
+                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .POST(HttpRequest.BodyPublishers.ofString(body)));
+        }
+
         protected HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
             return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
