@@ -11,6 +11,7 @@ import com.shelf.api.listings.api.Listing;
 import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingAccess;
+import com.shelf.api.listings.api.OwnerListingOperations;
 import com.shelf.api.listings.api.ListingPageResponse;
 import com.shelf.api.listings.domain.ListingDraft;
 import com.shelf.api.listings.domain.ListingSearch;
@@ -28,7 +29,7 @@ import static com.shelf.api.listings.api.Listing.Scope;
 import static com.shelf.api.listings.api.Listing.Status;
 
 @Service
-public class ListingService implements ListingAccess {
+public class ListingService implements ListingAccess, OwnerListingOperations {
     private final ListingRepository listings;
     private final ProfileCampuses campuses;
     private final Assets assets;
@@ -319,6 +320,24 @@ public class ListingService implements ListingAccess {
     public Listing takeDown(UUID id) {
         var listing = listings.find(id, true).orElseThrow(() -> DomainException.missing("Listing unavailable."));
         return applyDecision(listing, Status.ARCHIVED);
+    }
+
+    @Override
+    @Transactional
+    public void editTextForOwner(UUID id, String title, String description) {
+        var listing = listings.find(id, true).orElseThrow(() -> DomainException.missing("Listing unavailable."));
+        if (listing.status() == Status.ARCHIVED) throw DomainException.conflict("This listing was removed.");
+        listings.editText(id, title, description);
+    }
+
+    @Override
+    @Transactional
+    public boolean archiveForOwner(UUID id) {
+        var listing = listings.find(id, true).orElseThrow(() -> DomainException.missing("Listing unavailable."));
+        if (listing.status() == Status.ARCHIVED) return false;
+        listings.transition(id, Status.ARCHIVED);
+        releaseAttachments(listing);
+        return true;
     }
 
     private Listing applyDecision(Listing listing, Status result) {

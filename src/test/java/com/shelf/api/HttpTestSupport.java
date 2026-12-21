@@ -122,6 +122,13 @@ public abstract class HttpTestSupport extends TestcontainersConfig {
                     .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(value))));
         }
 
+        public HttpResponse<String> patch(String path, Map<String, ?> value) throws Exception {
+            var csrf = JSON.readTree(get("/auth/csrf").body());
+            return send(HttpRequest.newBuilder(uri(path)).header(csrf.get("header").asText(), csrf.get("token").asText())
+                    .header("Content-Type", "application/json")
+                    .method("PATCH", HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(value))));
+        }
+
         public HttpResponse<String> post(String path, Map<String, ?> value) throws Exception {
             var csrf = get("/auth/csrf");
             assertThat(csrf.statusCode()).isEqualTo(200);

@@ -58,6 +58,7 @@ class NeonSecurityConfiguration {
                 .logout(logout -> logout.disable())
                 .addFilterBefore(new NeonBearerFilter(tokens, members, errors), AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/api/owner/access").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/explore", "/api/explore/*/preview", "/api/notes/*", "/api/notes/*/download", "/api/published/*/file", "/api/campus", "/api/institutions",
                                 "/api/institutions/*/courses", "/api/capabilities", "/api/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()

@@ -14,14 +14,14 @@ public class MessageStore implements Messaging {
         String prefix = term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         return db.queryForList("""
             select id, display_name, username, photo_asset_id from accounts.member
-            where id <> ? and (username like ? escape '!' or lower(display_name) like ? escape '!')
+            where id <> ? and disabled_at is null and (username like ? escape '!' or lower(display_name) like ? escape '!')
             order by (username = ?) desc, lower(display_name), username limit 10
             """, viewer, prefix, prefix, term);
     }
 
     public Person person(UUID peer) {
         return db.query("""
-            select id, display_name, username, photo_asset_id from accounts.member where id=?
+            select id, display_name, username, photo_asset_id from accounts.member where id=? and disabled_at is null
             """, (row, index) -> new Person(row.getObject("id", UUID.class), row.getString("display_name"),
                 row.getString("username"), row.getObject("photo_asset_id", UUID.class)), peer)
             .stream().findFirst()
@@ -30,7 +30,7 @@ public class MessageStore implements Messaging {
 
     public void requirePhoto(UUID peer, UUID asset) {
         if (!Boolean.TRUE.equals(db.queryForObject("""
-            select exists(select 1 from accounts.member where id=? and photo_asset_id=?)
+            select exists(select 1 from accounts.member where id=? and disabled_at is null and photo_asset_id=?)
             """, Boolean.class, peer, asset))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Profile photo unavailable.");
         }
@@ -41,7 +41,7 @@ public class MessageStore implements Messaging {
         if (sender.equals(recipient) || text.length() > 2000 || (text.isBlank() && draft.attachment() == null))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid message.");
         if (draft.attachment() == null) {
-            if (db.update("insert into listings.direct_message(sender,recipient,body) select ?,id,? from accounts.member where id=?",
+            if (db.update("insert into listings.direct_message(sender,recipient,body) select ?,id,? from accounts.member where id=? and disabled_at is null",
                     sender, text, recipient) == 0)
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Recipient unavailable.");
             return;
@@ -54,7 +54,7 @@ public class MessageStore implements Messaging {
             with claimed as (
                 update assets.file set claimed=true
                 where id=? and owner_id=? and state='CLEAN' and not claimed
-                    and exists(select 1 from accounts.member where id=?)
+                    and exists(select 1 from accounts.member where id=? and disabled_at is null)
                 returning id
             )
             insert into listings.direct_message(sender,recipient,body,attachment,filename)

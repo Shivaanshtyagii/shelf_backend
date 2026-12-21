@@ -26,12 +26,12 @@ public class AccountRepository {
     }
 
     public Optional<AccountCredentials> credentials(String email) {
-        return db.sql("select id, password_hash, verified, credential_version from accounts.member where email = :email")
+        return db.sql("select id, password_hash, verified, credential_version from accounts.member where email = :email and disabled_at is null")
                 .param("email", email).query(AccountCredentials.class).optional();
     }
 
     public Optional<AccountCredentials> googleCredentials(String subject) {
-        return db.sql("select id, password_hash, verified, credential_version from accounts.member where google_subject = :subject")
+        return db.sql("select id, password_hash, verified, credential_version from accounts.member where google_subject = :subject and disabled_at is null")
                 .param("subject", subject).query(AccountCredentials.class).optional();
     }
 
@@ -46,13 +46,18 @@ public class AccountRepository {
     public Optional<Member> memberForSession(UUID id, int version) {
         return db.sql("""
                 select id, email, display_name, verified, role, photo_asset_id from accounts.member
-                where id = :id and credential_version = :version
+                where id = :id and credential_version = :version and disabled_at is null
                 """).param("id", id).param("version", version).query(Member.class).optional();
     }
 
     public Optional<Member> neonMember(String subject) {
-        return db.sql("select id, email, display_name, verified, role, photo_asset_id from accounts.member where neon_subject = :subject")
+        return db.sql("select id, email, display_name, verified, role, photo_asset_id from accounts.member where neon_subject = :subject and disabled_at is null")
                 .param("subject", subject).query(Member.class).optional();
+    }
+
+    public boolean disabledNeonSubject(String subject) {
+        return db.sql("select exists(select 1 from accounts.member where neon_subject = :subject and disabled_at is not null)")
+                .param("subject", subject).query(Boolean.class).single();
     }
 
     public void insertNeonMember(UUID id, String subject, String email, String name) {
@@ -67,12 +72,12 @@ public class AccountRepository {
     public boolean replacePhoto(UUID member, UUID previous, UUID photo) {
         return db.sql("""
                 update accounts.member set photo_asset_id = :photo
-                where id = :member and photo_asset_id is not distinct from cast(:previous as uuid)
+                where id = :member and disabled_at is null and photo_asset_id is not distinct from cast(:previous as uuid)
                 """).param("member", member).param("previous", previous).param("photo", photo).update() == 1;
     }
 
     public void updateDisplayName(UUID member, String name) {
-        db.sql("update accounts.member set display_name = :name where id = :id")
+        db.sql("update accounts.member set display_name = :name where id = :id and disabled_at is null")
                 .param("name", name).param("id", member).update();
     }
 
