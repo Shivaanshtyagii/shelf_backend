@@ -9,13 +9,14 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@TestPropertySource(properties = "SHELF_OWNER_MEMBER_ID=ad9aab42-7fd7-4a28-8408-677c15bbced7")
+@TestPropertySource(properties = {"SHELF_OWNER_MEMBER_ID=ad9aab42-7fd7-4a28-8408-677c15bbced7",
+        "SHELF_OWNER_EMAIL=owner@example.invalid"})
 class OwnerAdminHttpTest extends HttpTestSupport {
     private static final UUID OWNER = UUID.fromString("ad9aab42-7fd7-4a28-8408-677c15bbced7");
 
     @Test
     void onlyPinnedOwnerCanEditOrRemoveAndOtherMembersKeepChatHistory() throws Exception {
-        var ownerEmail = "owner@" + domainA;
+        var ownerEmail = "owner@example.invalid";
         db.sql("""
                 insert into accounts.member(id, email, display_name, password_hash, verified)
                 values (:id, :email, 'Owner', :password, true)
@@ -66,6 +67,12 @@ class OwnerAdminHttpTest extends HttpTestSupport {
                 .query(String.class).single()).isEqualTo("ARCHIVED");
         assertThat(db.sql("select status from listings.listing where id=:id").param("id", separate)
                 .query(String.class).single()).isEqualTo("APPROVED");
+        db.sql("update accounts.member set verified = false where id=:id").param("id", OWNER).update();
+        assertThat(owner.get("/owner/access").body()).isEqualTo("{\"allowed\":false}");
+        db.sql("update accounts.member set verified = true, email = :email where id=:id")
+                .param("id", OWNER).param("email", "changed@example.invalid").update();
+        assertThat(owner.get("/owner/access").body()).isEqualTo("{\"allowed\":false}");
+        assertThat(owner.get("/owner/users").statusCode()).isEqualTo(404);
         assertThat(db.sql("select count(*) from accounts.owner_audit where actor_id=:id").param("id", OWNER)
                 .query(Long.class).single()).isEqualTo(4L);
     }

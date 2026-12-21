@@ -40,12 +40,12 @@ HTTP tests run Flyway and exercise a real PostgreSQL database, session cookies, 
 
 ### Owner-only admin panel (optional)
 
-The panel is disabled unless the backend has `SHELF_OWNER_MEMBER_ID` set to
-the immutable **ShelfHub member UUID** of the verified owner. Confirm that ID
-from the owner's authenticated `/api/auth/me` response (or an authorized
-read-only lookup). Do not use an email, display name, Neon subject, or a public
-frontend env var. Only that UUID can use `/api/owner/*`, even if other accounts
-are moderators. Leaving the setting unset disables all owner controls.
+Set `SHELF_OWNER_MEMBER_ID` to the immutable **ShelfHub member UUID** and
+`SHELF_OWNER_EMAIL` to the verified email on that account in the backend service
+environment. Confirm both from the owner's authenticated `/api/auth/me` response
+or an authorized read-only lookup. The server checks both values; being a
+moderator is not sufficient. Leave either setting unset to disable the panel.
+Do not put these settings in public source, client-side env vars, or build logs.
 
 The owner can search users and listings, edit display names/handles or listing
 titles/descriptions, and take down listings. Removing a member blocks their

@@ -22,21 +22,24 @@ public class OwnerAdministration {
     private final OwnerRepository owner;
     private final OwnerListingOperations listings;
     private final UUID ownerId;
+    private final String ownerEmail;
 
     OwnerAdministration(Accounts accounts, OwnerRepository owner, OwnerListingOperations listings,
-                        @Value("${SHELF_OWNER_MEMBER_ID:}") String configuredOwner) {
+                        @Value("${SHELF_OWNER_MEMBER_ID:}") String configuredOwner,
+                        @Value("${SHELF_OWNER_EMAIL:}") String configuredEmail) {
         this.accounts = accounts;
         this.owner = owner;
         this.listings = listings;
         this.ownerId = configuredOwner.isBlank() ? null : UUID.fromString(configuredOwner.strip());
+        this.ownerEmail = configuredEmail.strip();
     }
 
     public boolean allowed(Principal principal) {
-        if (ownerId == null || principal == null) return false;
+        if (ownerId == null || ownerEmail.isBlank() || principal == null) return false;
         try {
-            // The ID comes from ShelfHub's authenticated member, not from a client header,
-            // role, submitted form, editable handle or email address.
-            return ownerId.equals(accounts.verified(principal).id());
+            // Match both identifiers on the verified principal, never on client inputs.
+            var member = accounts.verified(principal);
+            return ownerId.equals(member.id()) && ownerEmail.equalsIgnoreCase(member.email());
         } catch (DomainException denied) {
             return false;
         }
