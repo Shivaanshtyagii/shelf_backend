@@ -31,7 +31,7 @@ public class ModerationService {
         accounts.moderator(principal);
         var reports = moderation.pendingReports();
         var appeals = moderation.pendingAppeals();
-        return new ModerationQueue(listings.queue(), reports, appeals);
+        return new ModerationQueue(listings.queue(), reports, appeals, moderation.contentChecks());
     }
 
     @Transactional

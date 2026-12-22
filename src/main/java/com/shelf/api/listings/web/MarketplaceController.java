@@ -7,6 +7,7 @@ import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingPageResponse;
 import com.shelf.api.listings.api.ListingResponse;
 import com.shelf.api.listings.domain.ListingDraft;
+import com.shelf.api.common.moderation.ClientModerationSignal;
 import com.shelf.api.listings.domain.ListingSearch;
 import com.shelf.api.listings.service.ListingService;
 import jakarta.validation.Valid;
@@ -156,10 +157,10 @@ class MarketplaceController {
                  @Min(0) @Max(10_000_000) Integer priceMinor, UUID assetId, @Min(0) int revision,
                  @Size(max = 240) String pickupLocation, @Size(max = 512) String pickupPlaceId, @Size(max = 11) List<@NotNull UUID> extraPhotoIds, Boolean publish, Listing.MaterialType materialType, @Min(1) @Max(99) Integer semester, Listing.ItemCondition itemCondition,
                  @Size(max = 160) String branch, @Size(max = 80) String customMaterialType,
-                 @Size(max = 240) String marketplaceItemCode, @Size(max = 100) String brandModel, Listing.SaleType saleType) {
+                 @Size(max = 240) String marketplaceItemCode, @Size(max = 100) String brandModel, Listing.SaleType saleType, @Size(max=12) List<@Valid @NotNull ClientModerationSignal> clientModerationSignals) {
         ListingDraft toDraft() {
             return new ListingDraft(scope, title, description, subject, priceMinor == null ? 0 : priceMinor,
-                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition, branch, customMaterialType, marketplaceItemCode, brandModel, saleType);
+                    assetId, revision, pickupLocation, pickupPlaceId, extraPhotoIds, Boolean.TRUE.equals(publish), materialType, semester, itemCondition, branch, customMaterialType, marketplaceItemCode, brandModel, saleType, clientModerationSignals);
         }
     }
     record RevisionRequest(@Min(1) int revision) {}

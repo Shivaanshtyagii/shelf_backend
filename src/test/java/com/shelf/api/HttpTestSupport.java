@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"shelf.secure-cookie=false", "shelf.assets.enabled=false"})
+        properties = {"shelf.secure-cookie=false", "shelf.assets.enabled=false", "shelf.content-moderation.enabled=false", "SHELF_OPENAI_MODERATION_KEY="})
 @ActiveProfiles("test")
 public abstract class HttpTestSupport extends TestcontainersConfig {
     protected static final JsonMapper JSON = JsonMapper.builder().build();
