@@ -45,19 +45,28 @@ public class NoteCommunityRepository {
         return db.queryForList("""
             select case when lower(display_name) = lower(email) then username else display_name end as display_name,
                 username, photo_asset_id, created_at,
+                (select case when lower(v.display_name)=lower(v.email) then v.username else v.display_name end
+                    from accounts.member v where v.id=?) as reviewer_name,
                 exists(select 1 from accounts.college_verification where member_id=m.id and status='VERIFIED') campus_verified,
                 exists(select 1 from listings.follow where author=m.id and follower=?) following,
                 case when share_bio then about end as about,
-                case when share_academics then college_name end as college_name,
+                case when share_contact_email then contact_email end as contact_email,
+                case when share_academics then coalesce(nullif(trim(college_name), ''),
+                    (select v.verified_college_name from accounts.college_verification v
+                        where v.member_id=m.id and v.status='VERIFIED'),
+                    (select c.name from institutions.catalog_college c where c.code=m.college_code)) end as college_name,
                 case when share_academics then course end as course,
                 case when share_academics then specialisation end as specialisation,
                 case when share_academics then study_year end as study_year,
+                case when share_academics then graduation_year end as graduation_year,
+                exists(select 1 from accounts.college_verification where member_id=m.id and status='VERIFIED'
+                    and method='DOMAIN_OTP' and lower(college_email) like '%.ac.in') as verified_ac_in,
                 case when share_academics then semester end as semester,
                 (select count(*) from listings.follow where author=m.id) as followers,
                 (select count(*) from listings.listing where owner_id=m.id
                     and status='APPROVED' and scope='EXPLORE') as public_uploads
             from accounts.member m where id=? and (suspended_until is null or suspended_until<=now())
-            """, viewer, id).stream().findFirst();
+            """, viewer, viewer, id).stream().findFirst();
     }
 
     public List<Map<String,Object>> publicNotes(UUID owner, UUID viewer) {

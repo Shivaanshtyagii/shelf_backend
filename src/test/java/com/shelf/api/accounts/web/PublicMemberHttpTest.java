@@ -67,8 +67,9 @@ class PublicMemberHttpTest extends HttpTestSupport {
                 .doesNotContain("Private Legal Name", "private@example.test");
         fields.put("profileVersion", 2);
         fields.put("shareBio", false);
+        fields.put("shareContactEmail", true);
         assertThat(owner.browser().put("/account/profile", fields).statusCode()).isEqualTo(200);
-        assertThat(guest.get(path).body()).contains("Physics").doesNotContain("My student bio");
+        assertThat(guest.get(path).body()).contains("Physics", "private@example.test").doesNotContain("My student bio");
         assertThat(guest.get("/members/" + UUID.randomUUID()).statusCode()).isEqualTo(404);
     }
 }
