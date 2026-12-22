@@ -13,6 +13,8 @@ public record PersonalProfile(
         @Min(1) @Max(99) Integer semester,
         @Min(1) @Max(99) Integer studyYear,
         @Size(max = 2000) String about,
+        Boolean shareBio,
+        Boolean shareAcademics,
         @NotNull @PositiveOrZero Long profileVersion) {
     public PersonalProfile {
         fullName = optional(fullName);
