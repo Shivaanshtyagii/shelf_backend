@@ -26,12 +26,12 @@ public class AccountRepository {
     }
 
     public Optional<AccountCredentials> credentials(String email) {
-        return db.sql("select id, password_hash, verified, credential_version from accounts.member where email = :email")
+        return db.sql("select id, password_hash, verified, credential_version from accounts.member where email = :email and (suspended_until is null or suspended_until <= now())")
                 .param("email", email).query(AccountCredentials.class).optional();
     }
 
     public Optional<AccountCredentials> googleCredentials(String subject) {
-        return db.sql("select id, password_hash, verified, credential_version from accounts.member where google_subject = :subject")
+        return db.sql("select id, password_hash, verified, credential_version from accounts.member where google_subject = :subject and (suspended_until is null or suspended_until <= now())")
                 .param("subject", subject).query(AccountCredentials.class).optional();
     }
 
@@ -46,19 +46,20 @@ public class AccountRepository {
     public Optional<Member> memberForSession(UUID id, int version) {
         return db.sql("""
                 select id, email, display_name, verified, role, photo_asset_id from accounts.member
-                where id = :id and credential_version = :version
+                where id = :id and credential_version = :version and (suspended_until is null or suspended_until <= now())
                 """).param("id", id).param("version", version).query(Member.class).optional();
     }
 
     public Optional<Member> neonMember(String subject) {
-        return db.sql("select id, email, display_name, verified, role, photo_asset_id from accounts.member where neon_subject = :subject")
+        return db.sql("select id, email, display_name, verified, role, photo_asset_id from accounts.member where neon_subject = :subject and (suspended_until is null or suspended_until <= now())")
                 .param("subject", subject).query(Member.class).optional();
     }
 
     public void insertNeonMember(UUID id, String subject, String email, String name) {
         db.sql("""
                 insert into accounts.member(id, neon_subject, email, display_name, verified)
-                values (:id, :subject, :email, :name, false)
+                select :id, :subject, :email, :name, false
+                where not exists (select 1 from accounts.removed_identity where neon_subject = :subject)
                 on conflict do nothing
                 """).param("id", id).param("subject", subject).param("email", email).param("name", name)
                 .update();
