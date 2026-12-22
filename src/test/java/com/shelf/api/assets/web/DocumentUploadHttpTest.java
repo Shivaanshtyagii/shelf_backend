@@ -38,6 +38,8 @@ class DocumentUploadHttpTest extends HttpTestSupport {
     @MockitoBean PrivateStorage storage;
     @MockitoBean MalwareScanner scanner;
     @Autowired AssetRepository assets;
+    @Autowired com.shelf.api.listings.service.ListingService listingService;
+    @Autowired com.shelf.api.assets.service.AssetService assetService;
     @Autowired DocumentProcessor processor;
     @Autowired DocumentRepository documents;
     private final Map<String, byte[]> objects = new HashMap<>();
@@ -71,6 +73,43 @@ class DocumentUploadHttpTest extends HttpTestSupport {
                 .when(storage).fetch(anyString(), nullable(String.class), any());
         doAnswer(i -> objects.put(i.getArgument(0), Files.readAllBytes(i.getArgument(2))))
                 .when(storage).put(anyString(), anyString(), any());
+    }
+
+    @Test
+    void actualPublicationsAndProfilePhotosWaitForReviewWhenScannerIsUnavailable() throws Exception {
+        org.springframework.test.util.ReflectionTestUtils.setField(listingService,"moderationEnabled",true);
+        org.springframework.test.util.ReflectionTestUtils.setField(assetService,"moderationEnabled",true);
+        try {
+            var photo=UUID.randomUUID();
+            var listingPhoto=UUID.randomUUID();
+            for(var id:List.of(photo,listingPhoto)) {
+                assertThat(assets.reserve(id,ownerId,"assets/"+id,"image/png",64,Kind.PHOTO)).isTrue();
+                assets.finish(id,true);
+            }
+            assertThat(owner.put("/account/profile/photo",Map.of("assetId",photo,"clientFlagHint",true)).statusCode()).isEqualTo(202);
+            assertThat(owner.get("/auth/me").body()).doesNotContain(photo.toString());
+            db.sql("""
+                insert into accounts.college_verification(member_id,code,status,method,verified_at)
+                select id,college_code,'VERIFIED','DOMAIN_OTP',now() from accounts.member where id=:id
+                """).param("id",ownerId).update();
+            var request=new HashMap<String,Object>(Map.of("scope","CAMPUS_MARKETPLACE","title","Review sample",
+                "description","Used calculator","subject","Marketplace","revision",0,"pickupLocation","Library",
+                "assetId",listingPhoto,"publish",true));
+            var response=owner.post("/listings",request);
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+            var row=JSON.readTree(response.body());
+            assertThat(row.get("status").asText()).isEqualTo("PENDING");
+            String id=row.get("id").asText();
+            assertThat(guest.get("/published/"+id+"/file").statusCode()).isEqualTo(404);
+            var reviewer=moderator();
+            assertThat(reviewer.get("/moderation/queue").body()).contains(id,"PENDING_REVIEW");
+            assertThat(reviewer.get("/moderation/photos").body()).contains(photo.toString());
+            assertThat(reviewer.post("/moderation/listings/"+id,Map.of("revision",row.get("revision").asInt(),"outcome","APPROVED","reason","Reviewed")).statusCode()).isEqualTo(200);
+            assertThat(guest.get("/published/"+id+"/file").statusCode()).isEqualTo(302);
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(listingService,"moderationEnabled",false);
+            org.springframework.test.util.ReflectionTestUtils.setField(assetService,"moderationEnabled",false);
+        }
     }
 
     @Test

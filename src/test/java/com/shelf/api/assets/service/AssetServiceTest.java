@@ -36,7 +36,7 @@ class AssetServiceTest {
     private final UUID owner = UUID.randomUUID();
     private final Principal principal = owner::toString;
     private final Accounts accounts = mock(Accounts.class);
-    private final AssetService service = new AssetService(accounts, CONFIG, repository, storage, scanner, new DocumentValidator());
+    private final AssetService service = new AssetService(accounts, CONFIG, repository, storage, scanner, new DocumentValidator(), mock(PhotoModeration.class));
 
     @BeforeEach
     void verifiedOwner() {

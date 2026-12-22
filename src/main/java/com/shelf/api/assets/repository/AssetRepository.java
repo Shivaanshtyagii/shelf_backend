@@ -68,6 +68,11 @@ public class AssetRepository {
         }
     }
 
+    public void clientSignals(UUID id, String signals) {
+        db.sql("update assets.file set client_moderation_signals=cast(:signals as jsonb) where id=:id")
+                .param("id", id).param("signals", signals).update();
+    }
+
     public boolean claim(UUID id, UUID owner, Kind kind) {
         return db.sql("""
                 update assets.file set claimed = true

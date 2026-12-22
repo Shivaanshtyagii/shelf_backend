@@ -37,7 +37,7 @@ public class DocumentUploads implements Documents {
 
     public record FileSpec(@NotBlank String mimeType, @Positive long sizeBytes,
                            @Pattern(regexp = "[0-9a-f]{64}") String sha256Checksum) {}
-    public record Manifest(@NotNull Type type, @NotEmpty @Size(max = MAX_PAGES) List<@NotNull @Valid FileSpec> files) {}
+    public record Manifest(@NotNull Type type, @NotEmpty @Size(max = MAX_PAGES) List<@NotNull @Valid FileSpec> files, @Valid com.shelf.api.common.moderation.ClientModerationSignal clientModerationSignals) {}
     public record Session(UUID id, Status status) {}
     public record Target(int partNumber, long offset, long sizeBytes, URI url) {}
     public record UploadPlan(boolean multipart, String contentType, long expiresInSeconds, List<Target> targets) {}
@@ -79,6 +79,7 @@ public class DocumentUploads implements Documents {
             throw DomainException.conflict("The storage limit has been reached.");
         }
         documents.insert(id, manifest.type(), primary, total, inputs);
+        if(manifest.clientModerationSignals()!=null) assets.clientSignals(id, tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(manifest.clientModerationSignals()));
         return new Session(id, Status.INITIATED);
     }
 

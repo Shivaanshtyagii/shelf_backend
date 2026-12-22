@@ -34,9 +34,15 @@ public class ListingService implements ListingAccess {
     private final Assets assets;
     private final Documents documents;
     private final Accounts accounts;
+    private final ContentModeration contentModeration;
+    private final tools.jackson.databind.json.JsonMapper json;
+    @org.springframework.beans.factory.annotation.Value("${shelf.content-moderation.enabled:true}")
+    private boolean moderationEnabled;
 
-    ListingService(Accounts accounts, ListingRepository listings, ProfileCampuses campuses, Assets assets, Documents documents) {
+    ListingService(Accounts accounts, ListingRepository listings, ProfileCampuses campuses, Assets assets, Documents documents, ContentModeration contentModeration, tools.jackson.databind.json.JsonMapper json) {
         this.accounts = accounts;
+        this.contentModeration = contentModeration;
+        this.json = json;
         this.listings = listings;
         this.campuses = campuses;
         this.assets = assets;
@@ -159,6 +165,9 @@ public class ListingService implements ListingAccess {
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
         if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);
+        if (!input.publish() && moderationEnabled && input.clientModerationSignals() != null && !input.clientModerationSignals().isEmpty())
+            contentModeration.rememberDraft(listing.id(), ownerListing(listing.id(), owner, false).revision(), json.writeValueAsString(input.clientModerationSignals()));
+        if (input.publish() && moderationEnabled) return queueScan(listing.id(), accounts.current(principal), input.clientModerationSignals());
         if (input.publish() && !published) return listings.transition(listing.id(), Status.APPROVED);
         return ownerListing(listing.id(), owner, false);
     }
@@ -174,7 +183,13 @@ public class ListingService implements ListingAccess {
         requireCampusMaterial(draft.scope(), draft.branch(), draft.semester(), draft.assetId());
         requirePublicationDetails(draft.scope(), draft.assetId(), draft.pickupLocation());
         assets.requireClean(draft.assetId(), owner, kind(draft.scope()));
-        return listings.transition(id, Status.APPROVED);
+        return moderationEnabled ? queueScan(id, accounts.current(principal), null) : listings.transition(id, Status.APPROVED);
+    }
+
+    private Listing queueScan(UUID id, Member member, List<com.shelf.api.common.moderation.ClientModerationSignal> signals) {
+        var pending = listings.transition(id, Status.PENDING);
+        contentModeration.enqueue(id, pending.revision(), member.verified(), json.writeValueAsString(signals == null ? List.of() : signals));
+        return pending;
     }
 
     private void requireCampusMaterial(Scope scope, String branch, Integer semester, UUID attachment) {
@@ -201,7 +216,7 @@ public class ListingService implements ListingAccess {
         requireAffiliation(listing);
         requireCampusMaterial(listing.scope(), listing.branch(), listing.semester(), listing.assetId());
         assets.requireClean(listing.assetId(), owner, kind(listing.scope()));
-        return listings.transition(id, Status.PENDING);
+        return moderationEnabled ? queueScan(id, accounts.current(principal), null) : listings.transition(id, Status.PENDING);
     }
 
     @Transactional
@@ -337,6 +352,7 @@ public class ListingService implements ListingAccess {
             default -> throw DomainException.badRequest("Choose a valid review outcome.");
         }
         var reviewed = listings.transition(listing.id(), result);
+        contentModeration.manual(listing.id(), result == Status.ARCHIVED ? "REJECTED" : result.name());
         if (result == Status.ARCHIVED) releaseAttachments(listing);
         return reviewed;
     }
