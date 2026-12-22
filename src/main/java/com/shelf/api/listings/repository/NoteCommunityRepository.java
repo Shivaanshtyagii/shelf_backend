@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -38,6 +39,31 @@ public class NoteCommunityRepository {
               exists(select 1 from listings.bookmark where listing=? and member=?) saved
             from accounts.member m where m.id=?
             """, viewer, listing, viewer, owner);
+    }
+
+    public Optional<Map<String,Object>> publicProfile(UUID id) {
+        return db.queryForList("""
+            select case when lower(display_name) = lower(email) then username else display_name end as display_name,
+                username, photo_asset_id, created_at,
+                case when share_bio then about end as about,
+                case when share_academics then college_name end as college_name,
+                case when share_academics then course end as course,
+                case when share_academics then specialisation end as specialisation,
+                case when share_academics then study_year end as study_year,
+                case when share_academics then semester end as semester,
+                (select count(*) from listings.follow where author=m.id) as followers,
+                (select count(*) from listings.listing where owner_id=m.id
+                    and status='APPROVED' and scope='EXPLORE') as public_uploads
+            from accounts.member m where id=? and (suspended_until is null or suspended_until<=now())
+            """, id).stream().findFirst();
+    }
+
+    public List<Map<String,Object>> recentPublicNotes(UUID owner) {
+        return db.queryForList("""
+            select id, title, subject from listings.listing where owner_id=?
+              and status='APPROVED' and scope='EXPLORE'
+            order by published_at desc nulls last, id limit 12
+            """, owner);
     }
 
     public Map<String, Object> file(UUID assetId) {

@@ -42,14 +42,7 @@ public class NoteCommunityService {
         UUID viewer = principal == null ? null : accounts.current(principal).id();
         if (opened) repository.recordView(id);
         var author = repository.author(row.ownerId(), id, viewer);
-        var photo = (UUID) author.remove("photo_asset_id");
-        if (photo != null && assets.configured()) {
-            try {
-                author.put("photo", assets.view(photo));
-            } catch (DomainException unavailablePhoto) {
-                // The author may have replaced their photo between the two reads.
-            }
-        }
+        addPhoto(author);
         var file = repository.file(row.assetId());
         var related = repository.related(row);
         var summary = ratings.summary("listing",id,viewer);
@@ -57,6 +50,25 @@ public class NoteCommunityService {
         return Map.of("myReview", summary.myReview(), "file",file,"activity",repository.activity(id),"note",ListingResponse.from(row),"author",author,"owned",row.ownerId().equals(viewer),
             "signedIn",viewer!=null,"related",related,
             "distribution",summary.distribution(),"reviews",summary.reviews());
+    }
+
+    public Map<String,Object> publicProfile(UUID id, Principal principal) {
+        var profile = repository.publicProfile(id).orElseThrow(() -> DomainException.missing("Member profile unavailable."));
+        addPhoto(profile);
+        profile.put("notes", repository.recentPublicNotes(id));
+        profile.put("canMessage", principal != null && !accounts.current(principal).id().equals(id));
+        return profile;
+    }
+
+    private void addPhoto(Map<String,Object> profile) {
+        var photo = (UUID) profile.remove("photo_asset_id");
+        if (photo != null && assets.configured()) {
+            try {
+                profile.put("photo", assets.view(photo));
+            } catch (DomainException unavailablePhoto) {
+                // The author may have replaced their photo between the two reads.
+            }
+        }
     }
 
     public URI download(UUID id, Principal principal) {

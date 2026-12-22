@@ -25,6 +25,11 @@ class NoteCommunityController {
         this.notes = notes;
     }
 
+    @GetMapping("/members/{id}")
+    ResponseEntity<Map<String,Object>> member(@PathVariable UUID id, Principal principal) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(notes.publicProfile(id, principal));
+    }
+
     @GetMapping("/notes/{id}")
     Map<String, Object> detail(@PathVariable UUID id, Principal principal,
                                @RequestParam(defaultValue = "false") boolean opened) {
