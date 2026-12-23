@@ -57,7 +57,19 @@ class OwnerAdminHttpTest extends HttpTestSupport {
         assertThat(seller.browser().post("/messages/" + other.id(), Map.of("body", "Keep this chat")).statusCode()).isEqualTo(200);
         assertThat(owner.delete(listingPath).statusCode()).isEqualTo(204);
         assertThat(other.browser().get("/notes/" + published).statusCode()).isEqualTo(404);
+        db.sql("update accounts.member set graduation_year=2026, share_bio=true, share_academics=true, share_contact_email=true where id=:id")
+                .param("id", seller.id()).update();
+        db.sql("update accounts.member set suspended_until=now()+interval '1 hour' where id=:id")
+                .param("id", seller.id()).update();
+        assertThat(seller.browser().get("/auth/me").statusCode()).isEqualTo(401);
         assertThat(owner.delete(sellerPath).statusCode()).isEqualTo(204);
+        db.sql("update accounts.member set suspended_until=null where id=:id")
+                .param("id", seller.id()).update();
+        assertThat(db.sql("""
+                select graduation_year is null and not share_bio and not share_academics and not share_contact_email
+                from accounts.member where id=:id
+                """).param("id", seller.id()).query(Boolean.class).single()).isTrue();
+        assertThat(other.browser().get("/members/" + seller.id()).statusCode()).isEqualTo(404);
 
         assertThat(seller.browser().get("/auth/me").statusCode()).isEqualTo(401);
         assertThat(other.browser().get("/messages/people/" + seller.id()).statusCode()).isEqualTo(404);

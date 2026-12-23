@@ -36,16 +36,20 @@ public class AssetService implements Assets {
     private final PrivateStorage storage;
     private final MalwareScanner scanner;
     private final DocumentValidator validator;
+    private final PhotoModeration photoModeration;
+    @org.springframework.beans.factory.annotation.Value("${shelf.content-moderation.enabled:true}")
+    private boolean moderationEnabled;
     private final Semaphore uploadSlots = new Semaphore(2);
 
     AssetService(Accounts accounts, AssetProperties properties, AssetRepository files, PrivateStorage storage,
-                 MalwareScanner scanner, DocumentValidator validator) {
+                 MalwareScanner scanner, DocumentValidator validator, PhotoModeration photoModeration) {
         this.accounts = accounts;
         this.properties = properties;
         this.files = files;
         this.storage = storage;
         this.scanner = scanner;
         this.validator = validator;
+        this.photoModeration = photoModeration;
     }
 
     @Override
@@ -103,6 +107,8 @@ public class AssetService implements Assets {
         }
     }
 
+    public void recordClientSignals(UUID asset, String signals) { files.clientSignals(asset, signals); }
+
     private void scan(Path file) {
         try {
             if (!scanner.clean(file)) throw DomainException.badRequest("The file did not pass malware screening.");
@@ -142,12 +148,14 @@ public class AssetService implements Assets {
     }
 
     @Transactional
-    public void setProfilePhoto(Principal principal, UUID id) {
+    public boolean setProfilePhoto(Principal principal, UUID id, boolean hint) {
         var member = accounts.verified(principal);
-        if (id.equals(member.photoAssetId())) return;
+        if (id.equals(member.photoAssetId())) return false;
         claim(id, member.id(), Kind.PHOTO);
+        if (moderationEnabled) { photoModeration.enqueue(id, member.id(), hint); return true; }
         accounts.replacePhoto(member, id);
         release(member.photoAssetId(), member.id());
+        return false;
     }
 
     public URI profilePhoto(Principal principal, UUID id) {

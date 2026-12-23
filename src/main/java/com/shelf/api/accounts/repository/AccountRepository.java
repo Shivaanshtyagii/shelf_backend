@@ -26,12 +26,12 @@ public class AccountRepository {
     }
 
     public Optional<AccountCredentials> credentials(String email) {
-        return db.sql("select id, password_hash, verified, credential_version from accounts.member where email = :email and disabled_at is null")
+        return db.sql("select id, password_hash, verified, credential_version from accounts.member where email = :email and disabled_at is null and (suspended_until is null or suspended_until <= now())")
                 .param("email", email).query(AccountCredentials.class).optional();
     }
 
     public Optional<AccountCredentials> googleCredentials(String subject) {
-        return db.sql("select id, password_hash, verified, credential_version from accounts.member where google_subject = :subject and disabled_at is null")
+        return db.sql("select id, password_hash, verified, credential_version from accounts.member where google_subject = :subject and disabled_at is null and (suspended_until is null or suspended_until <= now())")
                 .param("subject", subject).query(AccountCredentials.class).optional();
     }
 
@@ -46,12 +46,12 @@ public class AccountRepository {
     public Optional<Member> memberForSession(UUID id, int version) {
         return db.sql("""
                 select id, email, display_name, verified, role, photo_asset_id from accounts.member
-                where id = :id and credential_version = :version and disabled_at is null
+                where id = :id and credential_version = :version and disabled_at is null and (suspended_until is null or suspended_until <= now())
                 """).param("id", id).param("version", version).query(Member.class).optional();
     }
 
     public Optional<Member> neonMember(String subject) {
-        return db.sql("select id, email, display_name, verified, role, photo_asset_id from accounts.member where neon_subject = :subject and disabled_at is null")
+        return db.sql("select id, email, display_name, verified, role, photo_asset_id from accounts.member where neon_subject = :subject and disabled_at is null and (suspended_until is null or suspended_until <= now())")
                 .param("subject", subject).query(Member.class).optional();
     }
 
@@ -63,7 +63,8 @@ public class AccountRepository {
     public void insertNeonMember(UUID id, String subject, String email, String name) {
         db.sql("""
                 insert into accounts.member(id, neon_subject, email, display_name, verified)
-                values (:id, :subject, :email, :name, false)
+                select :id, :subject, :email, :name, false
+                where not exists (select 1 from accounts.removed_identity where neon_subject = :subject)
                 on conflict do nothing
                 """).param("id", id).param("subject", subject).param("email", email).param("name", name)
                 .update();
@@ -101,13 +102,13 @@ public class AccountRepository {
     }
 
     public void markVerified(UUID id) {
-        db.sql("update accounts.member set verified = true where id = :id").param("id", id).update();
+        db.sql("update accounts.member set verified = true where id = :id and disabled_at is null").param("id", id).update();
     }
 
     public void changePassword(UUID id, String passwordHash) {
         db.sql("""
                 update accounts.member set password_hash = :hash, credential_version = credential_version + 1
-                where id = :id
+                where id = :id and disabled_at is null
                 """).param("id", id).param("hash", passwordHash).update();
     }
 }

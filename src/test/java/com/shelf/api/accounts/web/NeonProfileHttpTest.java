@@ -66,7 +66,7 @@ class NeonProfileHttpTest extends TestcontainersConfig {
         var filled = """
                 {"profileVersion":0,"fullName":"  A Student  ","contactEmail":"test@example.org",
                  "mobileNumber":"+919876543210","collegeName":"Delhi Technological University","collegeCode":"U-0098","course":"B.Tech",
-                 "specialisation":"CS","semester":4,"studyYear":2,"about":"I study computing."}
+                 "specialisation":"CS","semester":4,"studyYear":2,"graduationYear":2027,"about":"I study computing."}
                 """;
         var update = owner.PUT(HttpRequest.BodyPublishers.ofString(filled)).build();
         var saved = client.send(update, body);
@@ -77,6 +77,9 @@ class NeonProfileHttpTest extends TestcontainersConfig {
         var expectedProfile = (tools.jackson.databind.node.ObjectNode) expected;
         expectedProfile.put("profileVersion", 1);
         expectedProfile.put("fullName", "A Student");
+        expectedProfile.put("shareBio", true);
+        expectedProfile.put("shareContactEmail", true);
+        expectedProfile.put("shareAcademics", true);
         assertThat(result).isEqualTo(expectedProfile);
         assertThat(client.send(owner.GET().build(), body).body()).isEqualTo(saved.body());
         assertThat(client.send(update, body).statusCode()).isEqualTo(409);

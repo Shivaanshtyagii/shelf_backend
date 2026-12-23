@@ -19,15 +19,18 @@ import java.util.UUID;
 @RestController
 class AssetController {
     private final AssetService assets;
+    private final tools.jackson.databind.json.JsonMapper json;
+    private final jakarta.validation.Validator validator;
 
-    AssetController(AssetService assets) {
+    AssetController(AssetService assets, tools.jackson.databind.json.JsonMapper json, jakarta.validation.Validator validator) {
         this.assets = assets;
+        this.json=json; this.validator=validator;
     }
 
     @PutMapping("/api/account/profile/photo")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void setProfilePhoto(Principal principal, @Valid @RequestBody ProfilePhotoRequest request) {
-        assets.setProfilePhoto(principal, request.assetId());
+    ResponseEntity<?> setProfilePhoto(Principal principal, @Valid @RequestBody ProfilePhotoRequest request) {
+        return assets.setProfilePhoto(principal, request.assetId(), Boolean.TRUE.equals(request.clientFlagHint()))
+                ? ResponseEntity.accepted().body(java.util.Map.of("status","PENDING_REVIEW")) : ResponseEntity.noContent().build();
     }
 
     @GetMapping("/api/account/profile/photo/{id}")
@@ -36,13 +39,24 @@ class AssetController {
                 .location(assets.profilePhoto(principal, id)).build();
     }
 
-    record ProfilePhotoRequest(@NotNull UUID assetId) {}
+    record ProfilePhotoRequest(@NotNull UUID assetId, Boolean clientFlagHint) {}
 
     @PostMapping(value = "/api/assets", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     UploadedAssetResponse upload(Principal principal, @RequestParam Assets.Kind kind,
-                                 @RequestPart MultipartFile file) throws IOException {
+                                 @RequestPart MultipartFile file, @RequestParam(required=false) String clientModerationSignals) throws IOException {
+        String signals=null;
+        if(clientModerationSignals!=null) {
+            if(clientModerationSignals.length()>1024) throw com.shelf.api.common.error.DomainException.badRequest("Invalid moderation metadata.");
+            try {
+                var signal=json.readValue(clientModerationSignals,com.shelf.api.common.moderation.ClientModerationSignal.class);
+                if(signal==null || !validator.validate(signal).isEmpty()) throw new IllegalArgumentException();
+                signals=json.writeValueAsString(signal);
+            } catch(RuntimeException ex) { throw com.shelf.api.common.error.DomainException.badRequest("Invalid moderation metadata."); }
+        }
         try (var input = file.getInputStream()) {
-            return assets.upload(principal, kind, input, file.getSize());
+            var uploaded=assets.upload(principal, kind, input, file.getSize());
+            if(signals!=null) assets.recordClientSignals(uploaded.id(),signals);
+            return uploaded;
         }
     }
 }

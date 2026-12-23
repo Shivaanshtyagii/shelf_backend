@@ -69,7 +69,9 @@ public class OwnerRepository {
         db.sql("""
                 update accounts.member set full_name = null, contact_email = null, mobile_number = null,
                     college_code = null, college_name = null, course = null, specialisation = null,
-                    semester = null, study_year = null, about = null, profile_version = profile_version + 1
+                    semester = null, study_year = null, graduation_year = null, about = null,
+                    share_bio = false, share_academics = false, share_contact_email = false,
+                    profile_version = profile_version + 1
                 where id = :id and disabled_at is not null
                 """).param("id", id).update();
         db.sql("delete from institutions.affiliation where member_id = :id").param("id", id).update();

@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"shelf.secure-cookie=false", "shelf.assets.enabled=false"})
+        properties = {"shelf.secure-cookie=false", "shelf.assets.enabled=false", "shelf.content-moderation.enabled=false", "SHELF_OPENAI_MODERATION_KEY="})
 @ActiveProfiles("test")
 public abstract class HttpTestSupport extends TestcontainersConfig {
     protected static final JsonMapper JSON = JsonMapper.builder().build();
@@ -137,6 +137,19 @@ public abstract class HttpTestSupport extends TestcontainersConfig {
             if (value == null) return send(request.POST(HttpRequest.BodyPublishers.noBody()));
             return send(request.header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(value))));
+        }
+
+        public HttpResponse<String> postPdf(String path, String content) throws Exception {
+            var csrf = JSON.readTree(get("/auth/csrf").body());
+            String boundary = "ShelfTest" + UUID.randomUUID();
+            String body = "--" + boundary + "\r\n"
+                    + "Content-Disposition: form-data; name=\"file\"; filename=\"proof.pdf\"\r\n"
+                    + "Content-Type: application/pdf\r\n\r\n"
+                    + content + "\r\n--" + boundary + "--\r\n";
+            return send(HttpRequest.newBuilder(uri(path))
+                    .header(csrf.get("header").asText(), csrf.get("token").asText())
+                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .POST(HttpRequest.BodyPublishers.ofString(body)));
         }
 
         protected HttpResponse<String> send(HttpRequest.Builder request) throws Exception {

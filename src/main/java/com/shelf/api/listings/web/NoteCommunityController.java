@@ -25,6 +25,21 @@ class NoteCommunityController {
         this.notes = notes;
     }
 
+    @GetMapping("/members/{id}")
+    ResponseEntity<Map<String,Object>> member(@PathVariable UUID id, Principal principal) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(notes.publicProfile(id, principal));
+    }
+
+    @PutMapping("/members/{id}/follow")
+    void followMember(@PathVariable UUID id, Principal principal, @RequestParam boolean enabled) {
+        notes.followMember(id, principal, enabled);
+    }
+
+    @PutMapping("/members/{id}/rating")
+    void rateMember(@PathVariable UUID id, Principal principal, @Valid @RequestBody Rating rating) {
+        notes.rateMember(id, principal, new Ratings.Review(rating.stars(), rating.body()));
+    }
+
     @GetMapping("/notes/{id}")
     Map<String, Object> detail(@PathVariable UUID id, Principal principal,
                                @RequestParam(defaultValue = "false") boolean opened) {

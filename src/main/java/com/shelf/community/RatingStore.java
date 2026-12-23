@@ -24,8 +24,12 @@ public class RatingStore implements Ratings {
             db.queryForList("select stars,body from listings.review where subject_type=? and subject_id=? and reviewer=?",kind,subject,viewer),
             db.queryForList("select stars,count(*) votes from listings.review where subject_type=? and subject_id=? group by stars order by stars desc",kind,subject),
             db.queryForList("""
-                select display_name,stars,body from listings.review join accounts.member on reviewer=id
-                where subject_type=? and subject_id=? order by updated_at desc, reviewer limit 30
+                select case when subject_type='member' and lower(display_name)=lower(email) then username else display_name end display_name,stars,body,
+                    listings.review.updated_at as reviewed_at,
+                    case when subject_type='member' then course end as course,
+                    case when subject_type='member' then college_name end as college_name
+                from listings.review join accounts.member on reviewer=id
+                where subject_type=? and subject_id=? order by listings.review.updated_at desc, reviewer limit 30
                 """,kind,subject));
     }
     public Map<String,Object> authorSummary(UUID author) {

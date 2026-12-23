@@ -12,7 +12,11 @@ public record PersonalProfile(
         @Size(max = 160) String specialisation,
         @Min(1) @Max(99) Integer semester,
         @Min(1) @Max(99) Integer studyYear,
+        @Min(1900) @Max(2200) Integer graduationYear,
         @Size(max = 2000) String about,
+        Boolean shareBio,
+        Boolean shareAcademics,
+        Boolean shareContactEmail,
         @NotNull @PositiveOrZero Long profileVersion) {
     public PersonalProfile {
         fullName = optional(fullName);

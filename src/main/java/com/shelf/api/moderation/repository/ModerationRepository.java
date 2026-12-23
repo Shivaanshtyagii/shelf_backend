@@ -16,6 +16,16 @@ public class ModerationRepository {
 
     ModerationRepository(JdbcClient db) { this.db = db; }
 
+    public java.util.List<java.util.Map<String,Object>> contentChecks() {
+        return db.sql("""
+            select m.listing_id, m.moderation_status, m.moderation_provider,
+                m.sampled_pages::text as sampled_pages, m.flagged_page_numbers::text as flagged_page_numbers,
+                m.flag_reasons::text as flag_reasons, m.text_snippet, m.moderated_at
+            from listings.content_moderation m join listings.listing l on l.id=m.listing_id
+            where l.status='PENDING' order by l.created_at limit 100
+            """).query().listOfRows();
+    }
+
     public List<ModerationReport> pendingReports() {
         return db.sql("""
                 select id, listing_id, reporter_id, reason, status, response, created_at

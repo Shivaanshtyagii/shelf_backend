@@ -7,16 +7,48 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mail.SimpleMailMessage;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class CollegeVerificationHttpTest extends HttpTestSupport {
     private static final String BASE="/account/college-verification";
     @Autowired CollegeVerification verification;
+    @MockitoBean CollegeProofReader reader;
+
+    @Test void personalMailboxCanUseStudentIdWhenProofReaderIsAvailable() throws Exception {
+        var student = member("card-student", collegeA);
+        String email = student.id() + "@gmail.com";
+        db.sql("update accounts.member set email=:email, full_name='Test Student' where id=:id")
+                .param("email", email).param("id", student.id()).update();
+        var browser = student.browser();
+        var status = JSON.readTree(browser.get(BASE).body());
+        assertThat(status.get("suggestedEmail").isNull()).isTrue();
+        assertThat(status.get("studentIdAvailable").asBoolean()).isFalse();
+        assertThat(browser.post(BASE + "/email", Map.of("email", email)).statusCode()).isEqualTo(400);
+
+        String proof = "%PDF-1.7\nSynthetic proof";
+        assertThat(browser.postPdf(BASE + "/proof", proof).statusCode()).isEqualTo(503);
+        verify(reader, never()).inspect(anyString(), anyString(), any(byte[].class), anyString());
+
+        when(reader.isAvailable()).thenReturn(true);
+        when(reader.inspect("Test Student", "Pilot College " + collegeA,
+                proof.getBytes(StandardCharsets.UTF_8), "application/pdf"))
+                .thenReturn(new CollegeProofReader.Result("MATCH", 0.98, "EC-102", null));
+        assertThat(JSON.readTree(browser.get(BASE).body()).get("studentIdAvailable").asBoolean()).isTrue();
+        assertThat(browser.postPdf(BASE + "/proof", proof).statusCode()).isEqualTo(200);
+        assertThat(browser.get(BASE).body()).contains("VERIFIED", "DOCUMENT_AI");
+    }
+
     @Test void secondaryAddressMustMatchSelectedCollegeAndOtpCanBeUsedOnce() throws Exception {
         var member=member("student",collegeA);
         db.sql("insert into institutions.college_domain values(:domain,:code)").param("domain",domainA)

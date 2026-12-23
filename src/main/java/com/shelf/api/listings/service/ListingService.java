@@ -35,9 +35,15 @@ public class ListingService implements ListingAccess, OwnerListingOperations {
     private final Assets assets;
     private final Documents documents;
     private final Accounts accounts;
+    private final ContentModeration contentModeration;
+    private final tools.jackson.databind.json.JsonMapper json;
+    @org.springframework.beans.factory.annotation.Value("${shelf.content-moderation.enabled:true}")
+    private boolean moderationEnabled;
 
-    ListingService(Accounts accounts, ListingRepository listings, ProfileCampuses campuses, Assets assets, Documents documents) {
+    ListingService(Accounts accounts, ListingRepository listings, ProfileCampuses campuses, Assets assets, Documents documents, ContentModeration contentModeration, tools.jackson.databind.json.JsonMapper json) {
         this.accounts = accounts;
+        this.contentModeration = contentModeration;
+        this.json = json;
         this.listings = listings;
         this.campuses = campuses;
         this.assets = assets;
@@ -85,6 +91,21 @@ public class ListingService implements ListingAccess, OwnerListingOperations {
     public List<Listing> mine(Principal principal) {
         var owner = accounts.current(principal).id();
         return listings.mine(owner);
+    }
+
+    public void validateListingText(Principal principal, UUID id, ListingDraft input) {
+        var owner = accounts.current(principal).id();
+        if (id != null) ownerListing(id, owner, false);
+        contentModeration.validateText(ContentModeration.metadata(input), moderationEnabled);
+    }
+
+    public void validateExistingListingText(Principal principal, UUID id, int revision) {
+        var owner = accounts.current(principal).id();
+        var listing = ownerListing(id, owner, false);
+        if (listing.status() != Status.DRAFT || listing.revision() != revision) {
+            throw DomainException.conflict("Save the latest draft before publishing.");
+        }
+        contentModeration.validateText(ContentModeration.metadata(listing), moderationEnabled);
     }
 
     @Transactional
@@ -160,6 +181,9 @@ public class ListingService implements ListingAccess, OwnerListingOperations {
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
         if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);
+        if (!input.publish() && moderationEnabled && input.clientModerationSignals() != null && !input.clientModerationSignals().isEmpty())
+            contentModeration.rememberDraft(listing.id(), ownerListing(listing.id(), owner, false).revision(), json.writeValueAsString(input.clientModerationSignals()));
+        if (input.publish() && moderationEnabled) return queueScan(listing.id(), accounts.current(principal), input.clientModerationSignals());
         if (input.publish() && !published) return listings.transition(listing.id(), Status.APPROVED);
         return ownerListing(listing.id(), owner, false);
     }
@@ -175,7 +199,13 @@ public class ListingService implements ListingAccess, OwnerListingOperations {
         requireCampusMaterial(draft.scope(), draft.branch(), draft.semester(), draft.assetId());
         requirePublicationDetails(draft.scope(), draft.assetId(), draft.pickupLocation());
         assets.requireClean(draft.assetId(), owner, kind(draft.scope()));
-        return listings.transition(id, Status.APPROVED);
+        return moderationEnabled ? queueScan(id, accounts.current(principal), null) : listings.transition(id, Status.APPROVED);
+    }
+
+    private Listing queueScan(UUID id, Member member, List<com.shelf.api.common.moderation.ClientModerationSignal> signals) {
+        var pending = listings.transition(id, Status.PENDING);
+        contentModeration.enqueue(id, pending.revision(), member.verified(), json.writeValueAsString(signals == null ? List.of() : signals));
+        return pending;
     }
 
     private void requireCampusMaterial(Scope scope, String branch, Integer semester, UUID attachment) {
@@ -202,7 +232,7 @@ public class ListingService implements ListingAccess, OwnerListingOperations {
         requireAffiliation(listing);
         requireCampusMaterial(listing.scope(), listing.branch(), listing.semester(), listing.assetId());
         assets.requireClean(listing.assetId(), owner, kind(listing.scope()));
-        return listings.transition(id, Status.PENDING);
+        return moderationEnabled ? queueScan(id, accounts.current(principal), null) : listings.transition(id, Status.PENDING);
     }
 
     @Transactional
@@ -327,7 +357,13 @@ public class ListingService implements ListingAccess, OwnerListingOperations {
     public void editTextForOwner(UUID id, String title, String description) {
         var listing = listings.find(id, true).orElseThrow(() -> DomainException.missing("Listing unavailable."));
         if (listing.status() == Status.ARCHIVED) throw DomainException.conflict("This listing was removed.");
+        contentModeration.validateText(title + "\n" + description, moderationEnabled);
         listings.editText(id, title, description);
+        if (moderationEnabled && listing.status() == Status.PENDING) {
+            // The old revision cannot publish after an edit. Keep the item in review
+            // and re-evaluate the new revision without trusting the administrator as its uploader.
+            contentModeration.enqueue(id, listing.revision() + 1, false, "[]");
+        }
     }
 
     @Override
@@ -336,6 +372,7 @@ public class ListingService implements ListingAccess, OwnerListingOperations {
         var listing = listings.find(id, true).orElseThrow(() -> DomainException.missing("Listing unavailable."));
         if (listing.status() == Status.ARCHIVED) return false;
         listings.transition(id, Status.ARCHIVED);
+        contentModeration.manual(id, "REJECTED");
         releaseAttachments(listing);
         return true;
     }
@@ -356,6 +393,7 @@ public class ListingService implements ListingAccess, OwnerListingOperations {
             default -> throw DomainException.badRequest("Choose a valid review outcome.");
         }
         var reviewed = listings.transition(listing.id(), result);
+        contentModeration.manual(listing.id(), result == Status.ARCHIVED ? "REJECTED" : result.name());
         if (result == Status.ARCHIVED) releaseAttachments(listing);
         return reviewed;
     }

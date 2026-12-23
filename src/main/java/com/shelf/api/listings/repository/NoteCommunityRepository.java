@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -38,6 +39,54 @@ public class NoteCommunityRepository {
               exists(select 1 from listings.bookmark where listing=? and member=?) saved
             from accounts.member m where m.id=?
             """, viewer, listing, viewer, owner);
+    }
+
+    public Optional<Map<String,Object>> publicProfile(UUID id, UUID viewer) {
+        return db.queryForList("""
+            select case when lower(display_name) = lower(email) then username else display_name end as display_name,
+                username, photo_asset_id, created_at,
+                (select case when lower(v.display_name)=lower(v.email) then v.username else v.display_name end
+                    from accounts.member v where v.id=?) as reviewer_name,
+                exists(select 1 from accounts.college_verification where member_id=m.id and status='VERIFIED') campus_verified,
+                exists(select 1 from listings.follow where author=m.id and follower=?) following,
+                about,
+                contact_email,
+                coalesce(nullif(trim(college_name), ''),
+                    (select v.verified_college_name from accounts.college_verification v
+                        where v.member_id=m.id and v.status='VERIFIED'),
+                    (select c.name from institutions.catalog_college c where c.code=m.college_code)) as college_name,
+                course,
+                specialisation,
+                study_year,
+                graduation_year,
+                exists(select 1 from accounts.college_verification where member_id=m.id and status='VERIFIED'
+                    and method='DOMAIN_OTP' and lower(college_email) like '%.ac.in') as verified_ac_in,
+                semester,
+                (select count(*) from listings.follow where author=m.id) as followers,
+                (select count(*) from listings.listing where owner_id=m.id
+                    and status='APPROVED' and scope='EXPLORE') as public_uploads
+            from accounts.member m where id=? and disabled_at is null and (suspended_until is null or suspended_until<=now())
+            """, viewer, viewer, id).stream().findFirst();
+    }
+
+    public List<Map<String,Object>> publicNotes(UUID owner, UUID viewer) {
+        return db.queryForList("""
+            select l.id, title, subject, price_minor, published_at, d.page_count as pages,
+              (select count(*) from listings.bookmark where listing=l.id) saves,
+              exists(select 1 from listings.bookmark where listing=l.id and member=?) saved,
+              (select round(avg(stars),1) from listings.review where listing=l.id) rating
+            from listings.listing l left join assets.document d on d.id=l.asset_id
+            where owner_id=? and status='APPROVED' and scope='EXPLORE'
+            order by published_at desc nulls last, l.id
+            """, viewer, owner);
+    }
+
+    public List<Map<String,Object>> marketplace(UUID owner, UUID campus) {
+        return db.queryForList("""
+            select id,title,item_condition,price_minor,pickup_location from listings.listing
+            where owner_id=? and institution_id=? and status='APPROVED' and scope='CAMPUS_MARKETPLACE'
+            order by published_at desc nulls last, id
+            """, owner, campus);
     }
 
     public Map<String, Object> file(UUID assetId) {
