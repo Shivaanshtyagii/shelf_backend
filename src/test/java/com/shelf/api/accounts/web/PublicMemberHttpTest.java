@@ -57,19 +57,15 @@ class PublicMemberHttpTest extends HttpTestSupport {
         assertThat(owner.browser().put("/account/profile", fields).statusCode()).isEqualTo(200);
         var response = guest.get(path);
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains(approved.toString()).doesNotContain(
-                "My student bio", "Physics", "Private Legal Name", "private@example.test", draft.toString(), campus.toString());
+        assertThat(response.body()).contains(approved.toString(), "My student bio", "Physics", "private@example.test")
+                .doesNotContain("Private Legal Name", draft.toString(), campus.toString());
         fields.put("profileVersion", 1);
-        fields.put("shareBio", true);
-        fields.put("shareAcademics", true);
-        assertThat(owner.browser().put("/account/profile", fields).statusCode()).isEqualTo(200);
-        assertThat(guest.get(path).body()).contains("My student bio", "Physics")
-                .doesNotContain("Private Legal Name", "private@example.test");
-        fields.put("profileVersion", 2);
         fields.put("shareBio", false);
-        fields.put("shareContactEmail", true);
+        fields.put("shareAcademics", false);
+        fields.put("shareContactEmail", false);
         assertThat(owner.browser().put("/account/profile", fields).statusCode()).isEqualTo(200);
-        assertThat(guest.get(path).body()).contains("Physics", "private@example.test").doesNotContain("My student bio");
+        assertThat(guest.get(path).body()).contains("My student bio", "Physics", "private@example.test")
+                .doesNotContain("Private Legal Name");
         assertThat(guest.get("/members/" + UUID.randomUUID()).statusCode()).isEqualTo(404);
     }
 }

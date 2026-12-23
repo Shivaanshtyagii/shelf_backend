@@ -92,6 +92,21 @@ public class ListingService implements ListingAccess {
         return listings.mine(owner);
     }
 
+    public void validateListingText(Principal principal, UUID id, ListingDraft input) {
+        var owner = accounts.current(principal).id();
+        if (id != null) ownerListing(id, owner, false);
+        contentModeration.validateText(ContentModeration.metadata(input), moderationEnabled);
+    }
+
+    public void validateExistingListingText(Principal principal, UUID id, int revision) {
+        var owner = accounts.current(principal).id();
+        var listing = ownerListing(id, owner, false);
+        if (listing.status() != Status.DRAFT || listing.revision() != revision) {
+            throw DomainException.conflict("Save the latest draft before publishing.");
+        }
+        contentModeration.validateText(ContentModeration.metadata(listing), moderationEnabled);
+    }
+
     @Transactional
     public Listing save(Principal principal, UUID id, ListingDraft input) {
         var owner = accounts.current(principal).id();

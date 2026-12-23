@@ -110,21 +110,27 @@ class MarketplaceController {
 
     @PostMapping("/listings")
     ListingResponse draft(Principal principal, @Valid @RequestBody ListingDraftRequest input) {
-        return ListingResponse.from(marketplace.save(principal, null, input.toDraft()));
+        var draft = input.toDraft();
+        marketplace.validateListingText(principal, null, draft);
+        return ListingResponse.from(marketplace.save(principal, null, draft));
     }
 
     @PutMapping("/listings/{id}")
     ListingResponse edit(Principal principal, @PathVariable UUID id, @Valid @RequestBody ListingDraftRequest input) {
-        return ListingResponse.from(marketplace.save(principal, id, input.toDraft()));
+        var draft = input.toDraft();
+        marketplace.validateListingText(principal, id, draft);
+        return ListingResponse.from(marketplace.save(principal, id, draft));
     }
 
     @PostMapping("/listings/{id}/publish")
     ListingResponse publish(Principal principal, @PathVariable UUID id, @Valid @RequestBody RevisionRequest input) {
+        marketplace.validateExistingListingText(principal, id, input.revision());
         return ListingResponse.from(marketplace.publishDraft(id, principal, input.revision()));
     }
 
     @PostMapping("/listings/{id}/submit")
     ListingResponse submit(Principal principal, @PathVariable UUID id, @Valid @RequestBody RevisionRequest input) {
+        marketplace.validateExistingListingText(principal, id, input.revision());
         return ListingResponse.from(marketplace.submit(id, principal, input.revision()));
     }
 
