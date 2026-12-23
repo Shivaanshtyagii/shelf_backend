@@ -1,6 +1,9 @@
 package com.shelf.api.listings.service;
 
 import com.shelf.api.assets.api.Assets;
+import com.shelf.api.common.error.DomainException;
+import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.domain.ListingDraft;
 import com.shelf.api.listings.repository.ContentModerationRepository;
 import com.shelf.api.listings.repository.ListingRepository;
 import org.apache.pdfbox.Loader;
@@ -55,6 +58,41 @@ class ContentModeration {
         this.events=events; this.json=json; this.key=key;
     }
 
+    private static final java.util.regex.Pattern EXPLICIT_TERMS = java.util.regex.Pattern.compile(
+        "\\b(?:porn(?:ography|ographic|o)?|hentai|xxx|sex\\s+tape|nudes?)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private static String metadata(String... fields) {
+        return String.join("\n", Arrays.stream(fields).filter(Objects::nonNull).toList());
+    }
+
+    static String metadata(ListingDraft input) {
+        return metadata(input.title(), input.description(), input.subject(), input.branch(),
+                input.customMaterialType(), input.brandModel(), input.pickupLocation());
+    }
+
+    static String metadata(Listing listing) {
+        return metadata(listing.title(), listing.description(), listing.subject(), listing.branch(),
+                listing.customMaterialType(), listing.brandModel(), listing.pickupLocation());
+    }
+
+    void validateText(String text, boolean enabled) {
+        String normalized = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC);
+        if (EXPLICIT_TERMS.matcher(normalized).find()) {
+            throw DomainException.badRequest("Explicit content is not allowed in listing details. Please revise the text.");
+        }
+        if (!enabled || key.isBlank()) return;
+        var result = new Result();
+        try {
+            classify(Map.of("type", "text", "text", text), result, new LinkedHashSet<>());
+        } catch (Exception ex) {
+            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw DomainException.unavailable("Text moderation is temporarily unavailable. Please try again.");
+        }
+        if (result.flagged) {
+            throw DomainException.badRequest("Your listing details contain disallowed content. Please revise the text.");
+        }
+    }
+
     void enqueue(UUID id, int revision, boolean verified, String signals) {
         audit.enqueue(id, revision, verified, signals);
         events.publishEvent(new Work(id));
@@ -86,7 +124,7 @@ class ContentModeration {
         String snippet = null;
         try {
             var listing = listings.find(id, false).orElseThrow();
-            check(Map.of("type","text","text", listing.title()+"\n"+listing.description()), result, reasons);
+            check(Map.of("type","text","text", metadata(listing)), result, reasons);
             if (result.flagged || result.borderline) snippet = listing.title();
             var ids = new ArrayList<UUID>();
             ids.add(listing.assetId()); ids.addAll(listings.photos(id));
@@ -162,6 +200,10 @@ class ContentModeration {
 
     private void check(Map<String,?> input, Result result, Set<String> reasons) throws Exception {
         if (++requests > 100) throw new IOException("Scan budget reached");
+        classify(input, result, reasons);
+    }
+
+    private void classify(Map<String,?> input, Result result, Set<String> reasons) throws Exception {
         var request=HttpRequest.newBuilder(endpoint)
             .timeout(Duration.ofSeconds(30)).header("Authorization","Bearer "+key).header("Content-Type","application/json")
             .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("model","omni-moderation-latest","input",List.of(input))))).build();

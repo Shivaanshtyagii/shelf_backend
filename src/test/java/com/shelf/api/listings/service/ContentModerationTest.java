@@ -78,6 +78,13 @@ class ContentModerationTest {
             when(assets.view(asset)).thenReturn(URI.create(base+"/file"));
             var worker=new ContentModeration(audit,listings,assets,mock(ApplicationEventPublisher.class),
                 JsonMapper.builder().build(),"test-key",URI.create(base+"/moderations"));
+            if (titleFlagged) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> worker.validateText("Classified sample", true))
+                    .isInstanceOf(com.shelf.api.common.error.DomainException.class)
+                    .hasMessageContaining("disallowed content");
+            } else {
+                worker.validateText("Study material", true);
+            }
             worker.scan(id);
             verify(audit).finish(eq(id),eq(1),eq(expected),eq(photo?"[]":"[1,3,5]"),eq(flagged?"[3]":"[]"),anyString(),eq(titleFlagged?"Study material":null));
             assertThat(images.get()).isEqualTo(photo?1:3);

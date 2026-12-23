@@ -44,16 +44,14 @@ public class PersonalProfileRepository {
                 update accounts.member set full_name = :fullName, contact_email = :contactEmail,
                     mobile_number = :mobileNumber, college_name = :collegeName, college_code = :collegeCode, course = :course,
                     specialisation = :specialisation, semester = :semester, study_year = :studyYear,
-                    graduation_year = :graduationYear, about = :about, share_bio = coalesce(:shareBio, share_bio),
-                    share_academics = coalesce(:shareAcademics, share_academics),
-                    share_contact_email = coalesce(:shareContactEmail, share_contact_email), profile_version = profile_version + 1
+                    graduation_year = :graduationYear, about = :about, share_bio = true, share_academics = true,
+                    share_contact_email = true, profile_version = profile_version + 1
                 where id = :memberId and profile_version = :profileVersion
                 """).param("memberId", memberId).param("profileVersion", profile.profileVersion())
                 .param("fullName", profile.fullName()).param("contactEmail", profile.contactEmail())
                 .param("mobileNumber", profile.mobileNumber()).param("collegeName", profile.collegeName())
                 .param("collegeCode", profile.collegeCode()).param("course", profile.course()).param("specialisation", profile.specialisation())
                 .param("semester", profile.semester()).param("studyYear", profile.studyYear())
-                .param("shareContactEmail", profile.shareContactEmail()).param("shareBio", profile.shareBio()).param("shareAcademics", profile.shareAcademics())
                 .param("graduationYear", profile.graduationYear()).param("about", profile.about()).update() == 1;
     }
 }

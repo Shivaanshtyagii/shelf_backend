@@ -8,6 +8,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ContentModerationHttpTest extends HttpTestSupport {
     @Test
+    void explicitListingMetadataIsRejectedBeforeCreatingADraft() throws Exception {
+        var owner = member("explicit-title", collegeA);
+        for (String field : java.util.List.of("title", "description", "subject")) {
+            var input = new java.util.HashMap<String,Object>(Map.of(
+                "scope", "EXPLORE", "title", "Study notes", "description", "Practice exercises",
+                "subject", "Physics", "materialType", "NOTES", "revision", 0, "publish", false));
+            input.put(field, "Porn");
+            var response = owner.browser().post("/listings", input);
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(400);
+        }
+        assertThat(owner.browser().get("/listings/mine").body()).doesNotContain("Porn");
+        assertThat(db.sql("select count(*) from listings.listing where owner_id=:id")
+                .param("id", owner.id()).query(Long.class).single()).isZero();
+    }
+
+    @Test
     void quarantinedAndPendingListingsAreHiddenAndAppearInModeratorQueue() throws Exception {
         var owner = member("scanner-owner", collegeA);
         var pending = listing(owner.id(), null, "EXPLORE", "PENDING");

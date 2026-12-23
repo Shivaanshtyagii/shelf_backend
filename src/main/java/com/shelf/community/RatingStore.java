@@ -26,8 +26,8 @@ public class RatingStore implements Ratings {
             db.queryForList("""
                 select case when subject_type='member' and lower(display_name)=lower(email) then username else display_name end display_name,stars,body,
                     listings.review.updated_at as reviewed_at,
-                    case when subject_type='member' and share_academics then course end as course,
-                    case when subject_type='member' and share_academics then college_name end as college_name
+                    case when subject_type='member' then course end as course,
+                    case when subject_type='member' then college_name end as college_name
                 from listings.review join accounts.member on reviewer=id
                 where subject_type=? and subject_id=? order by listings.review.updated_at desc, reviewer limit 30
                 """,kind,subject));

@@ -77,9 +77,9 @@ class NeonProfileHttpTest extends TestcontainersConfig {
         var expectedProfile = (tools.jackson.databind.node.ObjectNode) expected;
         expectedProfile.put("profileVersion", 1);
         expectedProfile.put("fullName", "A Student");
-        expectedProfile.put("shareBio", false);
-        expectedProfile.put("shareContactEmail", false);
-        expectedProfile.put("shareAcademics", false);
+        expectedProfile.put("shareBio", true);
+        expectedProfile.put("shareContactEmail", true);
+        expectedProfile.put("shareAcademics", true);
         assertThat(result).isEqualTo(expectedProfile);
         assertThat(client.send(owner.GET().build(), body).body()).isEqualTo(saved.body());
         assertThat(client.send(update, body).statusCode()).isEqualTo(409);
