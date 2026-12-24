@@ -7,6 +7,42 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ContentModerationHttpTest extends HttpTestSupport {
+    @org.springframework.beans.factory.annotation.Autowired
+    com.shelf.api.listings.repository.ContentModerationRepository checks;
+
+    @Test
+    void preflightRejectsExplicitDetailsAndAcceptsCourseNames() throws Exception {
+        var browser = member("upload-preflight", collegeA).browser();
+        assertThat(browser.post("/listings/check-text", Map.of("title","Unit XXX", "description","Sex education"))
+            .statusCode()).isEqualTo(204);
+        for (var field : java.util.List.of("title", "description")) {
+            var body = new java.util.HashMap<>(Map.of("title","Study notes", "description","Physics"));
+            body.put(field, "sexxxxxx");
+            assertThat(browser.post("/listings/check-text", body).statusCode()).isEqualTo(400);
+        }
+    }
+
+    @Test
+    void replacingAttachmentClearsOldHintsAndLateResultsCannotOverrideReview() throws Exception {
+        var owner = member("replacement-owner", collegeA);
+        listing(owner.id(), null, "EXPLORE", "APPROVED");
+        var id = listing(owner.id(), null, "EXPLORE", "PENDING");
+        checks.enqueue(id, 1, true, "[{\"clientFlagHint\":true}]");
+        checks.enqueue(id, 1, true, "[]");
+        assertThat(checks.work(id).orElseThrow().get("signals").toString()).contains("clientFlagHint");
+        checks.clearClientSignals(id);
+        checks.enqueue(id, 1, true, "[]");
+        assertThat(checks.work(id).orElseThrow()).containsEntry("signals", "[]").containsEntry("trusted", true);
+        assertThat(owner.browser().get("/listings/mine?drafts=false").body()).contains("\"scanInProgress\":true");
+        checks.finish(id, 2, "APPROVED", "[]", "[]", "[]", null);
+        assertThat(checks.work(id)).isPresent();
+        checks.manual(id, "REJECTED");
+        checks.finish(id, 1, "APPROVED", "[]", "[]", "[]", null);
+        assertThat(db.sql("select moderation_status from listings.content_moderation where listing_id=:id")
+            .param("id",id).query(String.class).single()).isEqualTo("REJECTED");
+        assertThat(guest.get("/explore").body()).doesNotContain(id.toString());
+    }
+
     @Test
     void explicitListingMetadataIsRejectedBeforeCreatingADraft() throws Exception {
         var owner = member("explicit-title", collegeA);

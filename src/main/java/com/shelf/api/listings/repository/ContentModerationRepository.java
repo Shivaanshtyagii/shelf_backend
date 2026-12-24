@@ -22,8 +22,24 @@ public class ContentModerationRepository {
             """, id, revision, signals, verified, id);
     }
 
+    public void clearClientSignals(UUID id) {
+        db.update("update listings.content_moderation set client_signals='[]' where listing_id=?", id);
+    }
+
     public void unavailable(UUID id) {
         db.update("update listings.content_moderation set flag_reasons='[\"Server moderation is not configured\"]'::jsonb where listing_id=? and moderated_at is null", id);
+    }
+
+    // Older scans treated a rate limit as a completed review. Requeue only that exact failure once.
+    public void reopenRateLimitedScans() {
+        db.update("""
+            update listings.content_moderation m set moderated_at=null, flag_reasons='[]'
+            from listings.listing l where l.id=m.listing_id and l.revision=m.revision and l.status='PENDING'
+              and m.moderation_provider='OPENAI_OMNI' and m.moderation_status='PENDING_REVIEW'
+              and m.moderated_at is not null and m.flagged_page_numbers='[]'::jsonb
+              and jsonb_array_length(m.flag_reasons)=1
+              and m.flag_reasons->>0 like 'Scan incomplete during % (moderation service HTTP 429)'
+            """);
     }
 
     public List<UUID> pending() {
@@ -35,9 +51,13 @@ public class ContentModerationRepository {
 
     public Optional<Map<String,Object>> work(UUID id) {
         return db.queryForList("""
-            select m.revision, m.trusted, m.client_signals::text as signals,
-                exists(select 1 from assets.file f where (f.id=l.asset_id or f.id in (select asset_id from listings.listing_photo where listing_id=l.id))
-                    and f.client_moderation_signals->>'clientFlagHint'='true') as asset_hint from listings.content_moderation m
+            select m.revision, m.trusted,
+                (m.client_signals || coalesce((
+                    select jsonb_agg(f.client_moderation_signals) from assets.file f
+                    where (f.id=l.asset_id or f.id in (select asset_id from listings.listing_photo where listing_id=l.id))
+                      and f.client_moderation_signals->>'clientFlagHint'='true'
+                ), '[]'::jsonb))::text as signals
+            from listings.content_moderation m
             join listings.listing l on l.id=m.listing_id where l.id=? and l.status='PENDING' and m.moderated_at is null
             """, id).stream().findFirst();
     }
