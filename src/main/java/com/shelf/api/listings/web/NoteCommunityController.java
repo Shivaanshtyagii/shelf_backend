@@ -26,7 +26,7 @@ class NoteCommunityController {
     }
 
     @GetMapping("/members/{id}")
-    ResponseEntity<Map<String,Object>> member(@PathVariable UUID id, Principal principal) {
+    ResponseEntity<Map<String,Object>> member(@PathVariable String id, Principal principal) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(notes.publicProfile(id, principal));
     }
 
@@ -67,6 +67,11 @@ class NoteCommunityController {
     @PutMapping("/notes/{id}/follow")
     void follow(@PathVariable UUID id, Principal principal, @RequestParam boolean enabled) {
         notes.follow(id, principal, enabled);
+    }
+
+    @PutMapping("/notes/{id}/like")
+    Map<String, Long> like(@PathVariable UUID id, Principal principal, @RequestParam boolean enabled) {
+        return Map.of("likes", notes.like(id, principal, enabled));
     }
 
     @PutMapping("/notes/{id}/bookmark")

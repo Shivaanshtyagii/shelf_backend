@@ -7,6 +7,7 @@ import com.shelf.api.listings.api.ListingResponse;
 import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingPageResponse.MaterialFilters;
+import com.shelf.api.listings.api.ListingPageResponse.College;
 import com.shelf.api.listings.api.ListingPageResponse.ExploreFilters;
 import com.shelf.api.listings.domain.ListingSearch;
 import org.springframework.core.convert.support.DefaultConversionService;
@@ -17,6 +18,8 @@ import java.sql.SQLException;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Map;
+import com.shelf.api.listings.api.ListingPageResponse.Metrics;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -162,7 +165,44 @@ public class ListingRepository {
                 .param("code", code).query(Boolean.class).single();
     }
 
-    public MaterialFilters materialFilters(UUID institution) {
+    public Map<UUID, Metrics> metrics(List<UUID> ids, UUID viewer) {
+        if (ids.isEmpty()) return Map.of();
+        return db.sql("""
+                select l.id, likes.total, likes.liked, coalesce(a.downloads, 0) as downloads,
+                       reviews.rating, reviews.votes, d.page_count
+                from listings.listing l
+                left join listings.note_activity a on a.listing = l.id
+                left join assets.document d on d.id = l.asset_id
+                cross join lateral (
+                    select count(*) as total, count(*) filter (where member = :viewer) > 0 as liked
+                    from listings.note_like where listing = l.id
+                ) likes
+                cross join lateral (
+                    select round(avg(stars), 1)::double precision as rating, count(*) as votes
+                    from listings.review where listing = l.id
+                ) reviews
+                where l.id in (:ids)
+                """).param("ids", ids).param("viewer", viewer)
+                .query((rs, n) -> Map.entry(rs.getObject("id", UUID.class),
+                        new Metrics(rs.getLong("total"), rs.getBoolean("liked"), rs.getLong("downloads"),
+                                rs.getObject("rating", Double.class), rs.getLong("votes"), rs.getObject("page_count", Integer.class))))
+                .list().stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    public List<College> materialColleges() {
+        return db.sql("""
+                select c.campus_id as id, c.name,
+                       (select string_agg(a.alias, ', ' order by a.alias)
+                        from institutions.catalog_alias a where a.code = c.code) as aliases
+                from institutions.catalog_college c
+                join (select institution_id, count(*) as uploads, max(published_at) as latest
+                      from listings.listing where scope = 'CAMPUS_MATERIALS' and status = 'APPROVED'
+                      group by institution_id) notes on notes.institution_id = c.campus_id
+                order by notes.uploads desc, notes.latest desc, c.name, c.code
+                """).query(College.class).list();
+    }
+
+    public MaterialFilters materialFilters(UUID institution, List<College> colleges) {
         var source = """
                  from listings.listing where scope = 'CAMPUS_MATERIALS' and status = 'APPROVED'
                    and (cast(:institution as uuid) is null or institution_id = :institution)
@@ -171,7 +211,7 @@ public class ListingRepository {
                 .param("institution", institution).query(String.class).list();
         var semesters = db.sql("select distinct semester" + source + " and semester is not null order by semester")
                 .param("institution", institution).query(Integer.class).list();
-        return new MaterialFilters(branches, semesters);
+        return new MaterialFilters(branches, semesters, colleges, institution);
     }
 
     public Optional<Listing> find(UUID id, boolean lock) {
@@ -184,7 +224,7 @@ public class ListingRepository {
                 .param("asset", asset).query(LISTING).optional();
     }
 
-    public LibraryCounts counts(UUID owner, UUID campus) {
+    public LibraryCounts counts(UUID owner) {
         return db.sql("""
                 select count(*) filter (where status = 'APPROVED') as published,
                        count(*) filter (where status in ('DRAFT','REJECTED','ARCHIVED')) as drafts,
@@ -197,7 +237,7 @@ public class ListingRepository {
                        (select count(*) from listings.follow where follower=:member) as following
                 from listings.listing l left join listings.note_activity a on a.listing=l.id
                 where l.owner_id = :member
-                """).param("member", owner).param("campus", campus).query(LibraryCounts.class).single();
+                """).param("member", owner).query(LibraryCounts.class).single();
     }
 
     public List<ListingResponse> minePage(UUID owner, boolean drafts, int page, String title, Scope scope) {

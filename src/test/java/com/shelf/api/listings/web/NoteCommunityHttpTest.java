@@ -43,13 +43,37 @@ class NoteCommunityHttpTest extends HttpTestSupport {
     }
 
     @Test
+    void likesPersistPerViewerAndDiscoveryShowsRealMetrics() throws Exception {
+        var author = member("like-author", collegeA);
+        var reader = member("like-reader", collegeB);
+        var id = listing(author.id(), null, "EXPLORE", "APPROVED");
+        var path = "/notes/" + id;
+        var search = "/explore?q=" + id;
+        for (int i = 0; i < 2; i++) {
+            var result = reader.browser().put(path + "/like?enabled=true", Map.of());
+            assertThat(result.statusCode()).isEqualTo(200);
+            assertThat(JSON.readTree(result.body()).get("likes").asInt()).isEqualTo(1);
+        }
+        reader.browser().put(path + "/rating", Map.of("stars", 4, "body", "Useful"));
+        var metrics = JSON.readTree(reader.browser().get(search).body()).at("/items/0/metrics");
+        assertThat(metrics.get("liked").asBoolean()).isTrue();
+        assertThat(metrics.get("rating").asDouble()).isEqualTo(4);
+        assertThat(metrics.get("reviews").asInt()).isEqualTo(1);
+        var publicMetrics = JSON.readTree(guest.get(search).body()).at("/items/0/metrics");
+        assertThat(publicMetrics.get("liked").asBoolean()).isFalse();
+        assertThat(publicMetrics.get("likes").asInt()).isEqualTo(1);
+        reader.browser().put(path + "/like?enabled=false", Map.of());
+        assertThat(JSON.readTree(guest.get(search).body()).at("/items/0/metrics/likes").asInt()).isZero();
+    }
+
+    @Test
     void noteInteractionsRespectVisibilityAndPrivateRecipients() throws Exception {
         var author = member("note-author", collegeA);
         var reader = member("note-reader", collegeA);
         var outsider = member("note-outsider", collegeB);
         var id = listing(author.id(), collegeA, "CAMPUS_MATERIALS", "APPROVED");
         var path = "/notes/" + id;
-        assertThat(outsider.browser().get(path).statusCode()).isEqualTo(404);
+        assertThat(outsider.browser().get(path).statusCode()).isEqualTo(200);
         assertThat(reader.browser().put(path + "/follow?enabled=true", Map.of()).statusCode()).isEqualTo(200);
         assertThat(reader.browser().put(path + "/rating", Map.of("stars", 4, "body", "Helpful")).statusCode()).isEqualTo(200);
         assertThat(reader.browser().put(path + "/bookmark?enabled=true", Map.of()).statusCode()).isEqualTo(200);
