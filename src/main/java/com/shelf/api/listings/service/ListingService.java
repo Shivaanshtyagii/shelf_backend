@@ -77,7 +77,7 @@ public class ListingService implements ListingAccess {
         long total = listings.countDiscovery(scope, institution, query);
         return new ListingPageResponse(results.stream().limit(query.size()).map(ListingPageResponse.Card::from).toList(), query.page(),
                 (long) (query.page() + 1) * query.size() < total, Math.ceilDiv(total, query.size()), scope == Scope.CAMPUS_MATERIALS ? listings.materialFilters(institution) : null,
-                scope == Scope.EXPLORE ? listings.exploreFilters(query.exam().strip(), query.subject().strip()) : null);
+                scope == Scope.EXPLORE ? listings.exploreFilters(query.exam().strip(), query.subject().strip(), query.examGroup()) : null);
     }
 
     public LibraryCounts counts(Principal principal) {

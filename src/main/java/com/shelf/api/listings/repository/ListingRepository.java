@@ -46,11 +46,12 @@ public class ListingRepository {
     ListingRepository(JdbcClient db) { this.db = db; }
 
     // Build cascading options across all published pages, including custom topics.
-    public ExploreFilters exploreFilters(String exam, String subject) {
+    public ExploreFilters exploreFilters(String exam, String subject, String examGroup) {
         return db.sql("""
                 with published as (
                     select exam_name, subject, topics from listings.listing
                     where scope = 'EXPLORE' and status = 'APPROVED'
+                      and (:group = '' or exam_name = :group or exam_name like :groupPrefix)
                 ), by_exam as (
                     select subject, topics from published
                     where :exam = '' or lower(exam_name) = lower(:exam)
@@ -62,6 +63,7 @@ public class ListingRepository {
                              where :subject = '' or lower(subject) = lower(:subject)
                              group by lower(topic) order by lower(topic))
                 """).param("exam", exam).param("subject", subject)
+                .param("group", examGroup).param("groupPrefix", examGroup + " %")
                 .query((rs, row) -> new ExploreFilters(List.of((String[]) rs.getArray(1).getArray()),
                         List.of((String[]) rs.getArray(2).getArray()), List.of((String[]) rs.getArray(3).getArray()))).single();
     }
@@ -108,11 +110,13 @@ public class ListingRepository {
                   and (cast(:semester as integer) is null or semester = :semester)
                   and (:subject = '' or lower(subject) = :subject)
                   and (:exam = '' or lower(exam_name) = lower(:exam))
+                  and (:group = '' or exam_name = :group or exam_name like :groupPrefix)
                   and (:topic = '' or exists (select 1 from unnest(topics) t where lower(t) = lower(:topic)))
                   and (:term = '' or %s @@ websearch_to_tsquery('simple', :term)
                        or title %% :term or title ilike :prefix escape '!')
                 """.formatted(searchVector(scope)) + suffix)
                 .param("exam", query.exam().strip()).param("topic", query.topic().strip())
+                .param("group", query.examGroup()).param("groupPrefix", query.examGroup() + " %")
                 .param("scope", scope.name()).param("institution", institution)
                 .param("kind", query.materialType() == null ? null : query.materialType().name())
                 .param("branch", query.branch().strip()).param("semester", query.semester())
