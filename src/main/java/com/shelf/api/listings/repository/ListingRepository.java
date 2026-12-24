@@ -7,8 +7,13 @@ import com.shelf.api.listings.api.ListingResponse;
 import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingPageResponse.MaterialFilters;
+import com.shelf.api.listings.api.ListingPageResponse.ExploreFilters;
 import com.shelf.api.listings.domain.ListingSearch;
+import org.springframework.core.convert.support.DefaultConversionService;
+import org.springframework.jdbc.core.SimplePropertyRowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import java.sql.Array;
+import java.sql.SQLException;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -18,12 +23,54 @@ import java.util.UUID;
 
 @Repository
 public class ListingRepository {
+    private static final SimplePropertyRowMapper<Listing> LISTING = listingMapper(Listing.class);
+    private static final SimplePropertyRowMapper<ListingResponse> RESPONSE = listingMapper(ListingResponse.class);
+
+    private static <T> SimplePropertyRowMapper<T> listingMapper(Class<T> type) {
+        var conversions = new DefaultConversionService();
+        conversions.addConverter(Array.class, String[].class, array -> {
+            try {
+                return (String[]) array.getArray();
+            } catch (SQLException error) {
+                throw new IllegalStateException("Cannot read listing topics", error);
+            }
+        });
+        return new SimplePropertyRowMapper<>(type, conversions);
+    }
+
     private static final String COLUMNS = """
-            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type, marketplace_item_code, brand_model, sale_type
+            id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, status, revision, published_at, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type, marketplace_item_code, brand_model, sale_type, exam_name, topics
             """;
     private final JdbcClient db;
 
     ListingRepository(JdbcClient db) { this.db = db; }
+
+    // Build cascading options across all published pages, including custom topics.
+    public ExploreFilters exploreFilters(String exam, String subject) {
+        return db.sql("""
+                with published as (
+                    select exam_name, subject, topics from listings.listing
+                    where scope = 'EXPLORE' and status = 'APPROVED'
+                ), by_exam as (
+                    select subject, topics from published
+                    where :exam = '' or lower(exam_name) = lower(:exam)
+                )
+                select array(select min(exam_name) from published where exam_name is not null
+                             group by lower(exam_name) order by lower(exam_name)),
+                       array(select min(subject) from by_exam group by lower(subject) order by lower(subject)),
+                       array(select min(topic) from by_exam cross join lateral unnest(topics) topic
+                             where :subject = '' or lower(subject) = lower(:subject)
+                             group by lower(topic) order by lower(topic))
+                """).param("exam", exam).param("subject", subject)
+                .query((rs, row) -> new ExploreFilters(List.of((String[]) rs.getArray(1).getArray()),
+                        List.of((String[]) rs.getArray(2).getArray()), List.of((String[]) rs.getArray(3).getArray()))).single();
+    }
+
+    private static String searchVector(Scope scope) {
+        return scope == Scope.EXPLORE
+                ? "listings.explore_search(search_document, exam_name, topics, material_type, custom_material_type)"
+                : "search_document";
+    }
 
     public List<Listing> discover(Scope scope, UUID institution, ListingSearch query) {
         var order = switch (query.sort()) {
@@ -35,13 +82,13 @@ public class ListingRepository {
                     word_similarity(lower(:term), lower(concat_ws(' ', category, subcategory, item, brand_model))) desc,
                     published_at desc, id
                     """ : """
-                    ts_rank(search_document, websearch_to_tsquery('simple', :term)) desc,
+                    ts_rank(%s, websearch_to_tsquery('simple', :term)) desc,
                     similarity(title, :term) desc, published_at desc, id
-                    """;
+                    """.formatted(searchVector(scope));
         };
         return discoveryQuery("select " + COLUMNS, " order by " + order + " limit :limit offset :offset", scope, institution, query)
                 .param("limit", query.size()).param("offset", (long) query.page() * query.size())
-                .query(Listing.class).list();
+                .query(LISTING).list();
     }
 
     public long countDiscovery(Scope scope, UUID institution, ListingSearch query) {
@@ -60,9 +107,12 @@ public class ListingRepository {
                   and (:branch = '' or lower(branch) = lower(:branch))
                   and (cast(:semester as integer) is null or semester = :semester)
                   and (:subject = '' or lower(subject) = :subject)
-                  and (:term = '' or search_document @@ websearch_to_tsquery('simple', :term)
-                       or title % :term or title ilike :prefix escape '!')
-                """ + suffix)
+                  and (:exam = '' or lower(exam_name) = lower(:exam))
+                  and (:topic = '' or exists (select 1 from unnest(topics) t where lower(t) = lower(:topic)))
+                  and (:term = '' or %s @@ websearch_to_tsquery('simple', :term)
+                       or title %% :term or title ilike :prefix escape '!')
+                """.formatted(searchVector(scope)) + suffix)
+                .param("exam", query.exam().strip()).param("topic", query.topic().strip())
                 .param("scope", scope.name()).param("institution", institution)
                 .param("kind", query.materialType() == null ? null : query.materialType().name())
                 .param("branch", query.branch().strip()).param("semester", query.semester())
@@ -122,12 +172,12 @@ public class ListingRepository {
 
     public Optional<Listing> find(UUID id, boolean lock) {
         return db.sql("select " + COLUMNS + " from listings.listing where id = :id" + (lock ? " for update" : ""))
-                .param("id", id).query(Listing.class).optional();
+                .param("id", id).query(LISTING).optional();
     }
 
     public Optional<Listing> withAttachment(UUID asset) {
         return db.sql("select " + COLUMNS + " from listings.listing where asset_id = :asset and status <> 'ARCHIVED'")
-                .param("asset", asset).query(Listing.class).optional();
+                .param("asset", asset).query(LISTING).optional();
     }
 
     public LibraryCounts counts(UUID owner, UUID campus) {
@@ -158,23 +208,23 @@ public class ListingRepository {
                         + " and (cast(:scope as varchar) is null or scope = :scope) and strpos(lower(title), lower(:title)) > 0"
                         + " order by " + activity + " desc, id limit 21 offset :offset")
                 .param("scope", scope == null ? null : scope.name()).param("title", title.strip())
-                .param("owner", owner).param("offset", page * 20).query(ListingResponse.class).list();
+                .param("owner", owner).param("offset", page * 20).query(RESPONSE).list();
     }
 
     public List<Listing> mine(UUID owner) {
         return db.sql("select " + COLUMNS + " from listings.listing where owner_id = :owner order by created_at desc limit 100")
-                .param("owner", owner).query(Listing.class).list();
+                .param("owner", owner).query(LISTING).list();
     }
 
     public List<Listing> queue() {
         return db.sql("select " + COLUMNS + " from listings.listing where status = 'PENDING' order by created_at limit 100")
-                .query(Listing.class).list();
+                .query(LISTING).list();
     }
 
     public void insert(Listing listing) {
         values(db.sql("""
-                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type, marketplace_item_code, brand_model, sale_type)
-                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count, :kind, :semester, :condition, :branch, :customMaterialType, :marketplaceItemCode, :brandModel, :saleType)
+                insert into listings.listing(id, owner_id, scope, institution_id, title, description, subject, price_minor, asset_id, pickup_location, pickup_place_id, extra_photo_count, material_type, semester, item_condition, branch, custom_material_type, marketplace_item_code, brand_model, sale_type, exam_name, topics)
+                values (:id, :owner, :scope, :college, :title, :description, :subject, :price, :asset, :location, :place, :count, :kind, :semester, :condition, :branch, :customMaterialType, :marketplaceItemCode, :brandModel, :saleType, :examName, :topics)
                 """), listing).update();
     }
 
@@ -184,6 +234,7 @@ public class ListingRepository {
                     description = :description, subject = :subject, price_minor = :price, asset_id = :asset,
                     pickup_location = :location, pickup_place_id = :place, extra_photo_count = :count, material_type = :kind, semester = :semester, item_condition = :condition, branch = :branch, custom_material_type = :customMaterialType,
                     marketplace_item_code = :marketplaceItemCode, brand_model = :brandModel, sale_type = :saleType,
+                    exam_name = :examName, topics = :topics,
                     status = case when status = 'APPROVED' then status else 'DRAFT' end, revision = revision + 1
                 where id = :id and owner_id = :owner
                 """), listing).update();
@@ -212,12 +263,13 @@ public class ListingRepository {
                 update listings.listing set status = :status,
                     published_at = case when :status = 'APPROVED' then now() else published_at end
                 where id = :id returning
-                """ + COLUMNS).param("id", id).param("status", status.name()).query(Listing.class).single();
+                """ + COLUMNS).param("id", id).param("status", status.name()).query(LISTING).single();
     }
 
     private JdbcClient.StatementSpec values(JdbcClient.StatementSpec statement, Listing listing) {
         return statement.param("id", listing.id()).param("owner", listing.ownerId()).param("scope", listing.scope().name())
                 .param("college", listing.institutionId()).param("title", listing.title()).param("description", listing.description())
+                .param("examName", listing.examName()).param("topics", listing.topics(), java.sql.Types.ARRAY)
                 .param("subject", listing.subject()).param("price", listing.priceMinor()).param("asset", listing.assetId())
                 .param("semester", listing.semester()).param("condition", listing.itemCondition() == null ? null : listing.itemCondition().name())
                 .param("branch", listing.branch()).param("customMaterialType", listing.customMaterialType())

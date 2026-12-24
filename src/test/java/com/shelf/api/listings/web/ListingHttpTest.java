@@ -10,6 +10,68 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ListingHttpTest extends HttpTestSupport {
     @Test
+    void exploreFiltersUseAllPublishedPagesAndSearchAcrossFields() throws Exception {
+        var owner = member("exam-discovery", collegeA);
+        for (var topic : java.util.List.of("Waves", "Optics", "DraftOnly")) {
+            var id = listing(owner.id(), null, "EXPLORE", topic.equals("DraftOnly") ? "DRAFT" : "APPROVED");
+            db.sql("""
+                    update listings.listing set exam_name='Entrance Test', subject='Physics',
+                        topics=array[:topic,'Shared Topic'], material_type='PYQ', title='Revision', description='Workbook'
+                    where id=:id
+                    """).param("topic", topic).param("id", id).update();
+        }
+        var page = JSON.readTree(guest.get("/explore?exam=entrance+test&size=1").body());
+        assertThat(page.get("totalPages").asInt()).isEqualTo(2);
+        var filters = page.get("exploreFilters");
+        assertThat(filters.get("subjects").toString()).isEqualTo("[\"Physics\"]");
+        assertThat(filters.get("topics").size()).isEqualTo(3);
+        assertThat(filters.toString()).contains("Waves", "Optics", "Entrance Test").doesNotContain("DraftOnly");
+        var match = guest.get("/explore?q=entrance+physics+optics+revision+workbook+PYQs&sort=PRICE_LOW");
+        assertThat(JSON.readTree(match.body()).get("items").size()).isEqualTo(1);
+        var exact = guest.get("/explore?exam=Entrance+Test&subject=physics&topic=WAVES");
+        assertThat(JSON.readTree(exact.body()).get("items").size()).isEqualTo(1);
+        var empty = JSON.readTree(guest.get("/explore?exam=Entrance+Test&subject=history&topic=Waves").body());
+        assertThat(empty.get("items").size()).isZero();
+        assertThat(empty.get("exploreFilters").get("topics").size()).isZero();
+    }
+
+    @Test
+    void exploreExamTopicsRoundTripAndValidate() throws Exception {
+        var owner = member("exam-seller", collegeA).browser();
+        var fields = new HashMap<String, Object>(Map.of("scope", "EXPLORE", "title", "Revision",
+                "subject", "Physics", "description", "Practice problems", "materialType", "NOTES",
+                "revision", 0, "examName", " JEE Main "));
+        assertThat(owner.post("/listings", fields).statusCode()).isEqualTo(400);
+        fields.put("topics", java.util.List.of(" "));
+        assertThat(owner.post("/listings", fields).statusCode()).isEqualTo(400);
+        fields.put("topics", java.util.List.of(" Mechanics ", "Optics", "Mechanics"));
+        var created = owner.post("/listings", fields);
+        assertThat(created.statusCode()).isEqualTo(200);
+        var draft = JSON.readTree(created.body());
+        var path = "/listings/" + draft.get("id").asText();
+        var saved = JSON.readTree(owner.get(path).body());
+        assertThat(saved.get("examName").asText()).isEqualTo("JEE Main");
+        assertThat(saved.get("topics").size()).isEqualTo(2);
+        assertThat(saved.get("topics").get(0).asText()).isEqualTo("Mechanics");
+        assertThat(owner.get("/listings/mine?drafts=true").body()).contains("JEE Main", "Optics");
+        fields.put("revision", saved.get("revision").asInt());
+        fields.put("subject", "Custom subject");
+        fields.put("topics", java.util.List.of("Custom topic"));
+        assertThat(owner.put(path, fields).statusCode()).isEqualTo(200);
+        assertThat(owner.get(path).body()).contains("Custom topic", "Custom subject").doesNotContain("Optics");
+        fields.remove("examName");
+        fields.remove("topics");
+        fields.put("revision", JSON.readTree(owner.get(path).body()).get("revision").asInt());
+        assertThat(owner.put(path, fields).statusCode()).isEqualTo(200);
+        assertThat(owner.get(path).body()).contains("JEE Main", "Custom topic");
+        fields.put("revision", 0);
+        for (var type : java.util.List.of("MID_SEM", "END_SEM")) {
+            fields.put("materialType", type);
+            assertThat(owner.post("/listings", fields).statusCode()).isEqualTo(400);
+        }
+    }
+
+    @Test
     void disabledAssetsAndPaymentsCannotBeBypassedThroughPublishing() throws Exception {
         var seller = member("draft-seller", collegeA);
         var created = seller.browser().post("/listings", Map.of("scope", "EXPLORE", "title", "Linear algebra",

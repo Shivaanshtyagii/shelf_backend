@@ -90,12 +90,14 @@ class ContentModeration {
     }
 
     static List<String> metadata(ListingDraft input) {
-        return List.of(input.title(), input.description(), metadata(input.subject(), input.branch(),
+        return List.of(input.title(), input.description(), metadata(input.subject(), input.examName(),
+                input.topics() == null ? null : String.join(" ", input.topics()), input.branch(),
                 input.customMaterialType(), input.brandModel(), input.pickupLocation()));
     }
 
     static List<String> metadata(Listing listing) {
-        return List.of(listing.title(), listing.description(), metadata(listing.subject(), listing.branch(),
+        return List.of(listing.title(), listing.description(), metadata(listing.subject(), listing.examName(),
+                listing.topics() == null ? null : String.join(" ", listing.topics()), listing.branch(),
                 listing.customMaterialType(), listing.brandModel(), listing.pickupLocation()));
     }
 
