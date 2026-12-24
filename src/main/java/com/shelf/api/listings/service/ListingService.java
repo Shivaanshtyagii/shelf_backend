@@ -76,7 +76,8 @@ public class ListingService implements ListingAccess {
         var results = listings.discover(scope, institution, query);
         long total = listings.countDiscovery(scope, institution, query);
         return new ListingPageResponse(results.stream().limit(query.size()).map(ListingPageResponse.Card::from).toList(), query.page(),
-                (long) (query.page() + 1) * query.size() < total, Math.ceilDiv(total, query.size()), scope == Scope.CAMPUS_MATERIALS ? listings.materialFilters(institution) : null);
+                (long) (query.page() + 1) * query.size() < total, Math.ceilDiv(total, query.size()), scope == Scope.CAMPUS_MATERIALS ? listings.materialFilters(institution) : null,
+                scope == Scope.EXPLORE ? listings.exploreFilters(query.exam().strip(), query.subject().strip()) : null);
     }
 
     public LibraryCounts counts(Principal principal) {
@@ -135,6 +136,21 @@ public class ListingService implements ListingAccess {
         if (!physical && input.materialType() == null) {
             throw DomainException.badRequest("Choose a material type.");
         }
+        boolean explore = input.scope() == Scope.EXPLORE;
+        if (explore && (input.materialType() == Listing.MaterialType.MID_SEM || input.materialType() == Listing.MaterialType.END_SEM)) {
+            throw DomainException.badRequest("Semester papers belong in Campus Materials.");
+        }
+        String examName = explore && input.examName() != null ? input.examName().strip() : null;
+        String[] topics = explore && input.topics() != null
+                ? input.topics().stream().map(String::strip).distinct().toArray(String[]::new) : null;
+        // A legacy edit must not erase the exam metadata assigned during backfill.
+        if (explore && previous != null && examName == null && topics == null) {
+            examName = previous.examName();
+            topics = previous.topics();
+        }
+        if ((examName == null) != (topics == null) || (examName != null && examName.isBlank())) {
+            throw DomainException.badRequest("Choose an exam and at least one topic.");
+        }
         String subject = input.subject() == null ? "" : input.subject().strip();
         if (subject.isEmpty()) {
             if (!physical) throw DomainException.badRequest("Enter a subject for the notes.");
@@ -182,7 +198,7 @@ public class ListingService implements ListingAccess {
         var listing = new Listing(id == null ? UUID.randomUUID() : id, owner, input.scope(), college,
                 input.title().strip(), input.description().strip(), subject, input.priceMinor(),
                 input.assetId(), Status.DRAFT, 1, null, location, physical && location != null && !location.isBlank() ? input.pickupPlaceId() : null, photos.size(), physical ? null : input.materialType(),
-                input.scope() == Scope.CAMPUS_MATERIALS ? input.semester() : null, physical ? input.itemCondition() : null, branch, customMaterialType, itemCode, brandModel, saleType);
+                input.scope() == Scope.CAMPUS_MATERIALS ? input.semester() : null, physical ? input.itemCondition() : null, branch, customMaterialType, itemCode, brandModel, saleType, examName, topics);
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
         if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);
