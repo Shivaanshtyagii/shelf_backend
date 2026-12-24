@@ -37,3 +37,28 @@ HTTP tests run Flyway and exercise a real PostgreSQL database, session cookies, 
 | [src/test/java/com/shelf/api](src/test/java/com/shelf/api) | Module rules, feature tests, shared PostgreSQL and HTTP fixtures |
 | [tooling/neon](tooling/neon) | Neon branch configuration and development launcher |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | Maven tests on pull requests and pushes to main |
+
+### Owner-only admin panel (optional)
+
+Set `SHELF_OWNER_MEMBER_ID` to the immutable **ShelfHub member UUID** and
+`SHELF_OWNER_EMAIL` to the verified email on that account in the backend service
+environment. Confirm both from the owner's authenticated `/api/auth/me` response
+or an authorized read-only lookup. The server checks both values; being a
+moderator is not sufficient. Leave either setting unset to disable the panel.
+Do not put these settings in public source, client-side env vars, or build logs.
+
+The owner can search users and listings, edit display names/handles or listing
+titles/descriptions, and take down listings. Removing a member blocks their
+ShelfHub sessions and future access under the same linked identity, removes
+their public profile and personal profile fields, and takes down their
+listings. It retains an anonymized member reference for other people's existing
+chats, and does not delete the identity from Neon Auth. Listing takedown uses
+the existing archive and attachment cleanup path; it is not an immediate hard
+purge of the listing row. The panel cannot remove the configured owner. Owner
+writes are recorded by actor, action, target and time without copying profile
+fields or chat contents into the audit log.
+
+Pair with the owner-panel frontend PR. Before rollout, test an owner, an ordinary
+user, and a moderator on a nonproduction database. Verify that the owner link
+is hidden for all other accounts, that direct API calls cannot access records,
+and that a surviving test member can still read messages from a removed member.

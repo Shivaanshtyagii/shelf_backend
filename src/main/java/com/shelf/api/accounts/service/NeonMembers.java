@@ -21,6 +21,7 @@ public class NeonMembers {
     public Member resolve(String subject, String rawEmail, String name, boolean verified) {
         var email = rawEmail.strip().toLowerCase(Locale.ROOT);
         var member = accounts.neonMember(subject).orElseGet(() -> {
+            if (accounts.disabledNeonSubject(subject)) throw DomainException.forbidden("This ShelfHub account is inactive.");
             var displayName = name == null || name.isBlank() ? email : name.strip();
             var end = displayName.offsetByCodePoints(0, Math.min(80, displayName.codePointCount(0, displayName.length())));
             accounts.insertNeonMember(UUID.randomUUID(), subject, email, displayName.substring(0, end));

@@ -12,6 +12,7 @@ import com.shelf.api.listings.api.ListingResponse;
 import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingAccess;
+import com.shelf.api.listings.api.OwnerListingOperations;
 import com.shelf.api.listings.api.ListingPageResponse;
 import com.shelf.api.listings.domain.ListingDraft;
 import com.shelf.api.listings.domain.ListingSearch;
@@ -29,7 +30,7 @@ import static com.shelf.api.listings.api.Listing.Scope;
 import static com.shelf.api.listings.api.Listing.Status;
 
 @Service
-public class ListingService implements ListingAccess {
+public class ListingService implements ListingAccess, OwnerListingOperations {
     private final ListingRepository listings;
     private final ProfileCampuses campuses;
     private final Assets assets;
@@ -358,6 +359,31 @@ public class ListingService implements ListingAccess {
     public Listing takeDown(UUID id) {
         var listing = listings.find(id, true).orElseThrow(() -> DomainException.missing("Listing unavailable."));
         return applyDecision(listing, Status.ARCHIVED);
+    }
+
+    @Override
+    @Transactional
+    public void editTextForOwner(UUID id, String title, String description) {
+        var listing = listings.find(id, true).orElseThrow(() -> DomainException.missing("Listing unavailable."));
+        if (listing.status() == Status.ARCHIVED) throw DomainException.conflict("This listing was removed.");
+        contentModeration.validateText(title + "\n" + description, moderationEnabled);
+        listings.editText(id, title, description);
+        if (moderationEnabled && listing.status() == Status.PENDING) {
+            // The old revision cannot publish after an edit. Keep the item in review
+            // and re-evaluate the new revision without trusting the administrator as its uploader.
+            contentModeration.enqueue(id, listing.revision() + 1, false, "[]");
+        }
+    }
+
+    @Override
+    @Transactional
+    public boolean archiveForOwner(UUID id) {
+        var listing = listings.find(id, true).orElseThrow(() -> DomainException.missing("Listing unavailable."));
+        if (listing.status() == Status.ARCHIVED) return false;
+        listings.transition(id, Status.ARCHIVED);
+        contentModeration.manual(id, "REJECTED");
+        releaseAttachments(listing);
+        return true;
     }
 
     private Listing applyDecision(Listing listing, Status result) {

@@ -207,6 +207,13 @@ public class ListingRepository {
         }
     }
 
+    public void editText(UUID id, String title, String description) {
+        db.sql("""
+                update listings.listing set title = :title, description = :description, revision = revision + 1
+                where id = :id
+                """).param("id", id).param("title", title).param("description", description).update();
+    }
+
     public Listing transition(UUID id, Status status) {
         return db.sql("""
                 update listings.listing set status = :status,

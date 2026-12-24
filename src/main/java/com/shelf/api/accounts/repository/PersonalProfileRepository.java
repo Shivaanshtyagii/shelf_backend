@@ -46,7 +46,7 @@ public class PersonalProfileRepository {
                     specialisation = :specialisation, semester = :semester, study_year = :studyYear,
                     graduation_year = :graduationYear, about = :about, share_bio = true, share_academics = true,
                     share_contact_email = true, profile_version = profile_version + 1
-                where id = :memberId and profile_version = :profileVersion
+                where id = :memberId and disabled_at is null and profile_version = :profileVersion
                 """).param("memberId", memberId).param("profileVersion", profile.profileVersion())
                 .param("fullName", profile.fullName()).param("contactEmail", profile.contactEmail())
                 .param("mobileNumber", profile.mobileNumber()).param("collegeName", profile.collegeName())

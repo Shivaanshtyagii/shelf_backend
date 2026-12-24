@@ -65,7 +65,7 @@ public class NoteCommunityRepository {
                 (select count(*) from listings.follow where author=m.id) as followers,
                 (select count(*) from listings.listing where owner_id=m.id
                     and status='APPROVED' and scope='EXPLORE') as public_uploads
-            from accounts.member m where id=? and (suspended_until is null or suspended_until<=now())
+            from accounts.member m where id=? and disabled_at is null and (suspended_until is null or suspended_until<=now())
             """, viewer, viewer, id).stream().findFirst();
     }
 

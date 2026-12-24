@@ -46,11 +46,16 @@ public class PhotoModerationRepository {
         if(rows.isEmpty()) return false;
         UUID owner=(UUID)rows.getFirst().get("owner_id");
         if(status.equals("APPROVED")) {
-            var previous=db.queryForList("select photo_asset_id from accounts.member where id=? for update",owner);
-            if(previous.isEmpty()) return false;
-            db.update("update accounts.member set photo_asset_id=? where id=?",id,owner);
-            var old=previous.getFirst().get("photo_asset_id");
-            if(old!=null && !old.equals(id)) db.update("update assets.file set claimed=false,created_at=now() where id=?",old);
+            var previous=db.queryForList("select photo_asset_id from accounts.member where id=? and disabled_at is null for update",owner);
+            if(previous.isEmpty()) {
+                status="REJECTED";
+                reason="Member account unavailable";
+                db.update("update assets.file set claimed=false,created_at=now() where id=?",id);
+            } else {
+                db.update("update accounts.member set photo_asset_id=? where id=?",id,owner);
+                var old=previous.getFirst().get("photo_asset_id");
+                if(old!=null && !old.equals(id)) db.update("update assets.file set claimed=false,created_at=now() where id=?",old);
+            }
         } else if(status.equals("REJECTED")) {
             db.update("update assets.file set claimed=false,created_at=now() where id=?",id);
         }
