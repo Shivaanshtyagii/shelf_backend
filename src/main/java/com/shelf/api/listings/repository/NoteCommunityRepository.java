@@ -15,7 +15,7 @@ public class NoteCommunityRepository {
     static final String VISIBLE_BOOKMARKS = """
             from listings.bookmark b join listings.listing l on l.id = b.listing
             where b.member = :member and l.status = 'APPROVED'
-              and (l.scope = 'EXPLORE' or (l.scope = 'CAMPUS_MATERIALS' and l.institution_id = :campus))
+              and l.scope in ('EXPLORE', 'CAMPUS_MATERIALS')
             """;
     private final JdbcTemplate db;
     private final JdbcClient queries;
@@ -39,6 +39,11 @@ public class NoteCommunityRepository {
               exists(select 1 from listings.bookmark where listing=? and member=?) saved
             from accounts.member m where m.id=?
             """, viewer, listing, viewer, owner);
+    }
+
+    public Optional<UUID> memberByUsername(String username) {
+        return queries.sql("select id from accounts.member where username=lower(:username)")
+                .param("username", username).query(UUID.class).optional();
     }
 
     public Optional<Map<String,Object>> publicProfile(UUID id, UUID viewer) {
@@ -111,15 +116,21 @@ public class NoteCommunityRepository {
         db.update("insert into listings.note_activity(listing,downloads) values(?,1) on conflict(listing) do update set downloads=listings.note_activity.downloads+1",id);
     }
 
-    public List<Map<String, Object>> saved(UUID member, UUID campus, int offset) {
+    public List<Map<String, Object>> saved(UUID member, int offset) {
         return queries.sql("select l.id, l.title " + VISIBLE_BOOKMARKS + """
             order by b.created_at desc, l.id limit 50 offset :offset
-            """).param("member", member).param("campus", campus).param("offset", offset).query().listOfRows();
+            """).param("member", member).param("offset", offset).query().listOfRows();
     }
 
     public void follow(UUID viewer, UUID author, boolean enabled) {
         db.update(enabled ? "insert into listings.follow values(?,?) on conflict do nothing" :
             "delete from listings.follow where follower=? and author=?",viewer,author);
+    }
+
+    public long like(UUID member, UUID id, boolean enabled) {
+        db.update(enabled ? "insert into listings.note_like(member,listing) values(?,?) on conflict do nothing" :
+                "delete from listings.note_like where member=? and listing=?", member, id);
+        return db.queryForObject("select count(*) from listings.note_like where listing=?", Long.class, id);
     }
 
     public void bookmark(UUID member, UUID id, boolean enabled) {

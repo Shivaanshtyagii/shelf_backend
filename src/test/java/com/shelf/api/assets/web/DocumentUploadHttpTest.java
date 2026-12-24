@@ -220,7 +220,7 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         assertThat(material.get("branch").asText()).isEqualTo("ECE");
         assertThat(material.get("priceMinor").asInt()).isZero();
         var listing = UUID.fromString(material.get("id").asText());
-        assertThat(stranger.get("/documents/" + id).statusCode()).isEqualTo(404);
+        assertThat(stranger.get("/documents/" + id).statusCode()).isEqualTo(200);
         var classmate = member("classmate", collegeA).browser();
         assertThat(classmate.get("/documents/" + id).statusCode()).isEqualTo(200);
         var publicFile = "/published/" + listing + "/file";
@@ -229,9 +229,10 @@ class DocumentUploadHttpTest extends HttpTestSupport {
         assertThat(classmate.get(attachment + "?inline=true").statusCode()).isEqualTo(302);
         var campusPreview = "/campus/" + listing + "/preview";
         assertThat(classmate.get(campusPreview).headers().firstValue("Location")).contains("https://storage.invalid/documents/" + id + "/preview.pdf");
-        assertThat(stranger.get(campusPreview).statusCode()).isEqualTo(404);
+        assertThat(stranger.get(campusPreview).statusCode()).isEqualTo(302);
         db.sql("update listings.listing set price_minor = 3000 where id = :id").param("id", listing).update();
         assertThat(classmate.get("/documents/" + id).statusCode()).isEqualTo(403);
+        assertThat(stranger.get("/documents/" + id).statusCode()).isEqualTo(403);
         assertThat(classmate.get("/listings/" + listing + "/attachment?inline=true").statusCode()).isEqualTo(403);
         assertThat(classmate.get(campusPreview).statusCode()).isEqualTo(302);
         assertThat(guest.get(publicFile).statusCode()).isEqualTo(403);

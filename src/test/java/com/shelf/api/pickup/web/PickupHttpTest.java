@@ -63,6 +63,13 @@ class PickupHttpTest extends HttpTestSupport {
         var publicMaterials = guest.get("/campus?scope=CAMPUS_MATERIALS&q=" + ownNote);
         assertThat(publicMaterials.statusCode()).isEqualTo(200);
         assertThat(publicMaterials.body()).contains(ownNote.toString()).doesNotContain(hiddenDraft.toString());
+        var materials = "/campus?scope=CAMPUS_MATERIALS&q=pilot";
+        var all = JSON.readTree(buyer.browser().get(materials + "&allColleges=true").body());
+        assertThat(all.at("/filters/colleges").toString()).contains("Pilot College " + collegeA, "Pilot College " + collegeB);
+        assertThat(all.get("items").toString()).contains(ownNote.toString(), otherNote.toString()).doesNotContain(hiddenDraft.toString());
+        var other = JSON.readTree(buyer.browser().get(materials + "&collegeId=" + collegeB).body());
+        assertThat(other.get("items").toString()).contains(otherNote.toString()).doesNotContain(ownNote.toString());
+        assertThat(other.at("/filters/branches").toString()).isEqualTo("[\"CSE\"]");
         var nationalResult = guest.get("/explore?q=" + nationwide);
         assertThat(nationalResult.statusCode()).isEqualTo(200);
         assertThat(nationalResult.body()).contains(nationwide.toString()).doesNotContain(ownNote.toString());
@@ -85,6 +92,7 @@ class PickupHttpTest extends HttpTestSupport {
         db.sql("update accounts.member set college_code = null where id = :id").param("id", seller.id()).update();
         assertThat(seller.browser().get("/campus?scope=CAMPUS_MARKETPLACE").statusCode()).isEqualTo(200);
         db.sql("update accounts.member set college_name = null, college_code = null where id = :id").param("id", seller.id()).update();
+        assertThat(seller.browser().get(materials).body()).contains(otherNote.toString());
         assertThat(seller.browser().get("/campus?scope=CAMPUS_MARKETPLACE").statusCode()).isEqualTo(409);
         assertThat(outsider.browser().get("/pickup").body()).isEqualTo("[]");
     }

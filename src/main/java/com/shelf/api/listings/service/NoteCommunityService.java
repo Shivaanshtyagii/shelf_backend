@@ -31,7 +31,7 @@ public class NoteCommunityService {
         this.listings = listings;
     }
 
-    private Listing note(UUID id, Principal principal) {
+    Listing note(UUID id, Principal principal) {
         var row = listings.visible(id, principal == null ? null : accounts.current(principal));
         if (row.scope() == Listing.Scope.CAMPUS_MARKETPLACE) throw DomainException.missing("Note unavailable.");
         return row;
@@ -52,9 +52,15 @@ public class NoteCommunityService {
             "distribution",summary.distribution(),"reviews",summary.reviews());
     }
 
-    public Map<String,Object> publicProfile(UUID id, Principal principal) {
+    public Map<String,Object> publicProfile(String identifier, Principal principal) {
+        UUID id;
+        try { id = UUID.fromString(identifier); }
+        catch (IllegalArgumentException notId) {
+            id = repository.memberByUsername(identifier).orElseThrow(() -> DomainException.missing("Member profile unavailable."));
+        }
         UUID viewer = principal == null ? null : accounts.current(principal).id();
         var profile = repository.publicProfile(id, viewer).orElseThrow(() -> DomainException.missing("Member profile unavailable."));
+        profile.put("id", id);
         addPhoto(profile);
         profile.put("notes", repository.publicNotes(id, viewer));
         UUID campus = viewer == null ? null : campuses.campusOf(viewer).orElse(null);
@@ -104,7 +110,7 @@ public class NoteCommunityService {
     public List<Map<String,Object>> saved(Principal principal, int offset) {
         if (offset < 0) throw DomainException.badRequest("Invalid page offset.");
         var member = accounts.current(principal);
-        return repository.saved(member.id(), campuses.campusOf(member.id()).orElse(null), offset);
+        return repository.saved(member.id(), offset);
     }
 
     public void rate(UUID id, Principal p, Ratings.Review review) {
@@ -119,6 +125,12 @@ public class NoteCommunityService {
         if(author.equals(viewer)) throw DomainException.badRequest("You cannot follow yourself.");
         repository.follow(viewer, author, enabled);
     }
+    @org.springframework.transaction.annotation.Transactional
+    public long like(UUID id, Principal principal, boolean enabled) {
+        note(id, principal);
+        return repository.like(accounts.current(principal).id(), id, enabled);
+    }
+
     public void bookmark(UUID id, Principal p,boolean enabled) {
         note(id,p);
         repository.bookmark(accounts.current(p).id(), id, enabled);

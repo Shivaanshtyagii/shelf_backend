@@ -50,7 +50,7 @@ public class ListingService implements ListingAccess {
         this.documents = documents;
     }
 
-    public ListingPageResponse campus(Scope scope, Principal principal, ListingSearch query) {
+    public ListingPageResponse campus(Scope scope, Principal principal, UUID collegeId, boolean allColleges, ListingSearch query) {
         if (scope == Scope.EXPLORE) throw DomainException.badRequest("Choose a campus category.");
         if (scope == Scope.CAMPUS_MARKETPLACE && principal == null) {
             throw DomainException.forbidden("Sign in and select your college to browse Campus Marketplace.");
@@ -60,29 +60,46 @@ public class ListingService implements ListingAccess {
                 && filters.minPrice() > filters.maxPrice()) {
             throw DomainException.badRequest("Minimum price must be less than or equal to maximum price.");
         }
-        return discover(scope, principal == null ? null : accounts.current(principal), query);
+        if (scope == Scope.CAMPUS_MARKETPLACE) {
+            return discover(scope, campuses.requireCampus(accounts.current(principal).id()), query, List.of(), null);
+        }
+        var viewer = principal == null ? null : accounts.current(principal).id();
+        var colleges = listings.materialColleges();
+        UUID selected = collegeId;
+        if (allColleges) {
+            selected = null;
+        } else if (selected == null && viewer != null) {
+            selected = campuses.campusOf(viewer)
+                    .filter(id -> colleges.stream().anyMatch(college -> college.id().equals(id)))
+                    .orElse(null);
+        }
+        return discover(scope, selected, query, colleges, viewer);
     }
 
     public List<MarketplaceItem> marketplaceCatalog() {
         return listings.marketplaceCatalog();
     }
 
-    public ListingPageResponse explore(ListingSearch query) {
-        return discover(Scope.EXPLORE, null, query);
+    public ListingPageResponse explore(Principal principal, ListingSearch query) {
+        return discover(Scope.EXPLORE, null, query, List.of(), principal == null ? null : accounts.current(principal).id());
     }
 
-    private ListingPageResponse discover(Scope scope, Member member, ListingSearch query) {
-        var institution = member == null ? null : campuses.requireCampus(member.id());
+    private ListingPageResponse discover(Scope scope, UUID institution, ListingSearch query,
+                                         List<ListingPageResponse.College> colleges, UUID viewer) {
         var results = listings.discover(scope, institution, query);
         long total = listings.countDiscovery(scope, institution, query);
-        return new ListingPageResponse(results.stream().limit(query.size()).map(ListingPageResponse.Card::from).toList(), query.page(),
-                (long) (query.page() + 1) * query.size() < total, Math.ceilDiv(total, query.size()), scope == Scope.CAMPUS_MATERIALS ? listings.materialFilters(institution) : null,
+        var rows = results.stream().limit(query.size()).toList();
+        var metrics = scope == Scope.CAMPUS_MARKETPLACE ? java.util.Map.<UUID, ListingPageResponse.Metrics>of()
+                : listings.metrics(rows.stream().map(Listing::id).toList(), viewer);
+        var cards = rows.stream().map(row -> ListingPageResponse.Card.from(row, metrics.get(row.id()))).toList();
+        return new ListingPageResponse(cards, query.page(),
+                (long) (query.page() + 1) * query.size() < total, Math.ceilDiv(total, query.size()), scope == Scope.CAMPUS_MATERIALS ? listings.materialFilters(institution, colleges) : null,
                 scope == Scope.EXPLORE ? listings.exploreFilters(query.exam().strip(), query.subject().strip(), query.examGroup()) : null);
     }
 
     public LibraryCounts counts(Principal principal) {
         var owner = accounts.current(principal).id();
-        return listings.counts(owner, campuses.campusOf(owner).orElse(null));
+        return listings.counts(owner);
     }
 
     public List<ListingResponse> minePage(Principal principal, boolean drafts, int page, String title, Scope scope) {
@@ -293,7 +310,7 @@ public class ListingService implements ListingAccess {
 
     private void requireVisible(Listing listing, Member member) {
         if (listing.status() != Status.APPROVED) throw DomainException.missing("Listing unavailable.");
-        if (listing.scope() != Scope.EXPLORE && (member == null || campuses.campusOf(member.id()).filter(listing.institutionId()::equals).isEmpty())) {
+        if (listing.scope() == Scope.CAMPUS_MARKETPLACE && (member == null || campuses.campusOf(member.id()).filter(listing.institutionId()::equals).isEmpty())) {
             throw DomainException.missing("Listing unavailable.");
         }
     }
