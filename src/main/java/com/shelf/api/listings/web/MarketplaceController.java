@@ -34,10 +34,11 @@ class MarketplaceController {
                              @RequestParam(defaultValue = "") @Size(max = 80) String subject,
                              @RequestParam(defaultValue = "") @Size(max = 100) String exam,
                              @RequestParam(defaultValue = "") @Size(max = 100) String topic,
+                             @RequestParam(defaultValue = "") @Pattern(regexp = "|JEE|NEET|CAT|GATE|UPSC|SSC") String examGroup,
                              @RequestParam(defaultValue = "RELEVANCE") ListingSearch.Sort sort,
                              @RequestParam(defaultValue = "0") @Min(0) @Max(100000000) int page,
                              @RequestParam(defaultValue = "12") @Min(1) @Max(40) int size) {
-        return marketplace.explore(new ListingSearch(q, subject, exam, topic, sort, page, size, null, "", null, null));
+        return marketplace.explore(new ListingSearch(q, subject, exam, topic, examGroup, sort, page, size, null, "", null, null));
     }
 
     @GetMapping("/campus")
@@ -60,7 +61,7 @@ class MarketplaceController {
         var filters = scope == Listing.Scope.CAMPUS_MARKETPLACE
                 ? new ListingSearch.MarketplaceFilters(category, subcategory, item, condition, saleType, minPrice, maxPrice)
                 : null;
-        return marketplace.campus(scope, principal, new ListingSearch(q, subject, "", "", sort, page, size, materialType, branch, semester, filters));
+        return marketplace.campus(scope, principal, new ListingSearch(q, subject, "", "", "", sort, page, size, materialType, branch, semester, filters));
     }
 
     @GetMapping("/marketplace/catalog")

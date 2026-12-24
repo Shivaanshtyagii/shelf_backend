@@ -36,6 +36,25 @@ class ListingHttpTest extends HttpTestSupport {
     }
 
     @Test
+    void heroExamGroupsMatchOnlyTheirExamFamilies() throws Exception {
+        var owner = member("hero-exams", collegeA);
+        for (var exam : java.util.List.of("JEE Main", "JEE Advanced", "NEET UG", "CAT", "GATE", "UPSC CSE", "SSC CGL", "WBJEE")) {
+            var id = listing(owner.id(), null, "EXPLORE", "APPROVED");
+            db.sql("update listings.listing set exam_name=:exam, topics=array['Practice'] where id=:id")
+                    .param("exam", exam).param("id", id).update();
+        }
+        assertThat(JSON.readTree(guest.get("/explore?examGroup=JEE").body()).get("items").size()).isEqualTo(2);
+        assertThat(JSON.readTree(guest.get("/explore?examGroup=NEET").body()).get("items").size()).isEqualTo(1);
+        assertThat(JSON.readTree(guest.get("/explore?examGroup=CAT").body()).get("items").size()).isEqualTo(1);
+        assertThat(JSON.readTree(guest.get("/explore?examGroup=GATE").body()).get("items").size()).isEqualTo(1);
+        assertThat(JSON.readTree(guest.get("/explore?examGroup=UPSC").body()).get("items").size()).isEqualTo(1);
+        assertThat(JSON.readTree(guest.get("/explore?examGroup=SSC").body()).get("items").size()).isEqualTo(1);
+        assertThat(guest.get("/explore?examGroup=INVALID").statusCode()).isEqualTo(400);
+        var filters = JSON.readTree(guest.get("/explore?examGroup=JEE").body()).get("exploreFilters");
+        assertThat(filters.get("exams").size()).isEqualTo(2);
+    }
+
+    @Test
     void exploreExamTopicsRoundTripAndValidate() throws Exception {
         var owner = member("exam-seller", collegeA).browser();
         var fields = new HashMap<String, Object>(Map.of("scope", "EXPLORE", "title", "Revision",
