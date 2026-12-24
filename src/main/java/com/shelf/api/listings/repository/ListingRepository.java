@@ -3,6 +3,7 @@ package com.shelf.api.listings.repository;
 import com.shelf.api.listings.api.Listing.Scope;
 import com.shelf.api.listings.api.Listing.Status;
 import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.ListingResponse;
 import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingPageResponse.MaterialFilters;
@@ -145,14 +146,19 @@ public class ListingRepository {
                 """).param("member", owner).param("campus", campus).query(LibraryCounts.class).single();
     }
 
-    public List<Listing> minePage(UUID owner, boolean drafts, int page, String title, Scope scope) {
+    public List<ListingResponse> minePage(UUID owner, boolean drafts, int page, String title, Scope scope) {
         String statuses = drafts ? "('DRAFT','REJECTED','ARCHIVED')" : "('APPROVED','PENDING')";
         String activity = drafts ? "created_at" : "coalesce(published_at, created_at)";
-        return db.sql("select " + COLUMNS + " from listings.listing where owner_id = :owner and status in " + statuses
+        return db.sql("select " + COLUMNS + """
+                        , exists(select 1 from listings.content_moderation m
+                            where m.listing_id=l.id and m.revision=l.revision and l.status='PENDING'
+                            and m.moderated_at is null and m.flag_reasons='[]'::jsonb) as scan_in_progress
+                        from listings.listing l where owner_id = :owner and status in
+                        """ + statuses
                         + " and (cast(:scope as varchar) is null or scope = :scope) and strpos(lower(title), lower(:title)) > 0"
                         + " order by " + activity + " desc, id limit 21 offset :offset")
                 .param("scope", scope == null ? null : scope.name()).param("title", title.strip())
-                .param("owner", owner).param("offset", page * 20).query(Listing.class).list();
+                .param("owner", owner).param("offset", page * 20).query(ListingResponse.class).list();
     }
 
     public List<Listing> mine(UUID owner) {

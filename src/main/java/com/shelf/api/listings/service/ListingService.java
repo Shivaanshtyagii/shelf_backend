@@ -8,6 +8,7 @@ import com.shelf.api.assets.api.DocumentView;
 import com.shelf.api.common.error.DomainException;
 import com.shelf.api.accounts.api.ProfileCampuses;
 import com.shelf.api.listings.api.Listing;
+import com.shelf.api.listings.api.ListingResponse;
 import com.shelf.api.listings.api.MarketplaceItem;
 import com.shelf.api.listings.api.LibraryCounts;
 import com.shelf.api.listings.api.ListingAccess;
@@ -83,13 +84,18 @@ public class ListingService implements ListingAccess {
         return listings.counts(owner, campuses.campusOf(owner).orElse(null));
     }
 
-    public List<Listing> minePage(Principal principal, boolean drafts, int page, String title, Scope scope) {
+    public List<ListingResponse> minePage(Principal principal, boolean drafts, int page, String title, Scope scope) {
         return listings.minePage(accounts.current(principal).id(), drafts, page, title, scope);
     }
 
     public List<Listing> mine(Principal principal) {
         var owner = accounts.current(principal).id();
         return listings.mine(owner);
+    }
+
+    public void validateUploadText(Principal principal, String title, String description) {
+        accounts.current(principal);
+        contentModeration.validateText(List.of(title, description), moderationEnabled);
     }
 
     public void validateListingText(Principal principal, UUID id, ListingDraft input) {
@@ -180,6 +186,9 @@ public class ListingService implements ListingAccess {
         if (previous == null) listings.insert(listing);
         else listings.replace(listing);
         if (!photos.equals(oldPhotos)) listings.replacePhotos(listing.id(), photos);
+        if (previous != null && (!Objects.equals(previousAsset, input.assetId()) || !photos.equals(oldPhotos))) {
+            contentModeration.attachmentsChanged(listing.id());
+        }
         if (!input.publish() && moderationEnabled && input.clientModerationSignals() != null && !input.clientModerationSignals().isEmpty())
             contentModeration.rememberDraft(listing.id(), ownerListing(listing.id(), owner, false).revision(), json.writeValueAsString(input.clientModerationSignals()));
         if (input.publish() && moderationEnabled) return queueScan(listing.id(), accounts.current(principal), input.clientModerationSignals());

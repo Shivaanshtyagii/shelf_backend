@@ -28,6 +28,18 @@ import java.util.*;
 @Service
 class ContentModeration {
     record Work(UUID id) {}
+    private record PageText(int page, String text) {}
+    private static final int TEXT_BATCH_SIZE = 8;
+    private static final int MAX_SCAN_REQUESTS = 100;
+    private static final int MAX_RETRIES = 2;
+    private static final int[] RATE_LIMIT_DELAYS = {10, 30, 60};
+    private static final class ScannerHttpFailure extends IOException {
+        private final int status;
+        ScannerHttpFailure(int status) {
+            super("Moderation service returned HTTP " + status);
+            this.status = status;
+        }
+    }
     private final ContentModerationRepository audit;
     private final ListingRepository listings;
     private final Assets assets;
@@ -59,36 +71,48 @@ class ContentModeration {
     }
 
     private static final java.util.regex.Pattern EXPLICIT_TERMS = java.util.regex.Pattern.compile(
-        "\\b(?:porn(?:ography|ographic|o)?|hentai|xxx|sex\\s+tape|nudes?)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+        "\\b(?:porn(?:ography|ographic|o|hub)?|hentai|sexx+|xxx|blowjobs?|handjobs?|cumshots?|sex\\h+tape|nudes?)\\b",
+        java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    private static boolean explicitDetails(List<String> fields) {
+        for (String field : fields) {
+            String text = java.text.Normalizer.normalize(field, java.text.Normalizer.Form.NFKC)
+                .replaceAll("\\p{Cf}", "").strip();
+            if (text.matches("(?i)sex\\p{Punct}*")) return true;
+            text = text.replaceAll("(?i)\\b(unit|chapter|section|volume|part)\\h+xxx\\b", "$1 30");
+            if (EXPLICIT_TERMS.matcher(text).find()) return true;
+        }
+        return false;
+    }
 
     private static String metadata(String... fields) {
         return String.join("\n", Arrays.stream(fields).filter(Objects::nonNull).toList());
     }
 
-    static String metadata(ListingDraft input) {
-        return metadata(input.title(), input.description(), input.subject(), input.branch(),
-                input.customMaterialType(), input.brandModel(), input.pickupLocation());
+    static List<String> metadata(ListingDraft input) {
+        return List.of(input.title(), input.description(), metadata(input.subject(), input.branch(),
+                input.customMaterialType(), input.brandModel(), input.pickupLocation()));
     }
 
-    static String metadata(Listing listing) {
-        return metadata(listing.title(), listing.description(), listing.subject(), listing.branch(),
-                listing.customMaterialType(), listing.brandModel(), listing.pickupLocation());
+    static List<String> metadata(Listing listing) {
+        return List.of(listing.title(), listing.description(), metadata(listing.subject(), listing.branch(),
+                listing.customMaterialType(), listing.brandModel(), listing.pickupLocation()));
     }
 
-    void validateText(String text, boolean enabled) {
-        String normalized = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC);
-        if (EXPLICIT_TERMS.matcher(normalized).find()) {
+    void validateText(List<String> fields, boolean enabled) {
+        if (explicitDetails(fields)) {
             throw DomainException.badRequest("Explicit content is not allowed in listing details. Please revise the text.");
         }
+        // Without a configured scanner, publication stays private in the moderator queue.
         if (!enabled || key.isBlank()) return;
         var result = new Result();
         try {
-            classify(Map.of("type", "text", "text", text), result, new LinkedHashSet<>());
+            classifyText(fields, result, new LinkedHashSet<>());
         } catch (Exception ex) {
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
             throw DomainException.unavailable("Text moderation is temporarily unavailable. Please try again.");
         }
-        if (result.flagged) {
+        if (result.flagged || result.borderline) {
             throw DomainException.badRequest("Your listing details contain disallowed content. Please revise the text.");
         }
     }
@@ -100,10 +124,20 @@ class ContentModeration {
 
     void rememberDraft(UUID id, int revision, String signals) { audit.enqueue(id, revision, false, signals); }
 
+    void attachmentsChanged(UUID id) { audit.clearClientSignals(id); }
+
     void manual(UUID id, String status) { audit.manual(id, status); }
 
     @TransactionalEventListener
     void afterCommit(Work work) { worker.execute(() -> scan(work.id())); }
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    void resumeInterruptedScans() {
+        if (!key.isBlank()) {
+            audit.reopenRateLimitedScans();
+            recover();
+        }
+    }
 
     @Scheduled(cron="0 0 */6 * * *")
     void recover() { if (!key.isBlank()) audit.pending().forEach(id -> worker.execute(() -> scan(id))); }
@@ -122,65 +156,121 @@ class ContentModeration {
         var reasons = new LinkedHashSet<String>();
         var result = new Result();
         String snippet = null;
+        String stage = "listing details";
         try {
             var listing = listings.find(id, false).orElseThrow();
-            check(Map.of("type","text","text", metadata(listing)), result, reasons);
+            var fields = metadata(listing);
+            if (explicitDetails(fields)) {
+                result.flagged = true;
+                reasons.add("Explicit listing details");
+            }
+            for (var row : scanInputs(fields.stream().filter(field -> !field.isBlank()).toList())) {
+                applyResult(row, result, reasons);
+            }
             if (result.flagged || result.borderline) snippet = listing.title();
             var ids = new ArrayList<UUID>();
             ids.add(listing.assetId()); ids.addAll(listings.photos(id));
             for (UUID asset : ids) {
+                stage = "attachment download";
                 if (asset == null) throw new IOException("Missing attachment");
                 Path file = Files.createTempFile("shelf-moderation-", ".bin");
                 try {
                     var request = HttpRequest.newBuilder(assets.view(asset)).timeout(Duration.ofSeconds(60)).GET().build();
-                    var response = http.send(request, HttpResponse.BodyHandlers.ofFile(file));
-                    if (response.statusCode()!=200 || Files.size(file)>256L*1024*1024) throw new IOException("Attachment unavailable");
+                    download(request, file);
                     if (listing.scope() == com.shelf.api.listings.api.Listing.Scope.CAMPUS_MARKETPLACE) {
+                        stage = "attachment image";
                         var image = ImageIO.read(file.toFile());
                         if (image == null) throw new IOException("Unreadable image");
                         checkImage(image, result, reasons);
                     } else {
+                        stage = "PDF opening";
                         try (var pdf = Loader.loadPDF(file.toFile())) {
+                            if (pdf.isEncrypted() || pdf.getNumberOfPages() == 0) throw new IOException("Invalid PDF");
                             var renderer = new PDFRenderer(pdf);
                             for (int page : samplePages(pdf.getNumberOfPages())) {
-                                pages.add(page);
+                                stage = "PDF image on page " + page;
                                 var visual = new Result();
                                 var box = pdf.getPage(page-1).getCropBox();
                                 float scale = Math.min(1.5f, 1024f / Math.max(box.getWidth(),box.getHeight()));
                                 checkImage(renderer.renderImage(page-1, scale), visual, reasons);
+                                pages.add(page);
                                 if (visual.flagged || visual.borderline) flagged.add(page);
                                 result.merge(visual);
                             }
                             var stripper = new PDFTextStripper();
+                            var batch = new ArrayList<PageText>(TEXT_BATCH_SIZE);
                             for (int page=1; page<=pdf.getNumberOfPages(); page++) {
+                                stage = "PDF text on page " + page;
                                 stripper.setStartPage(page); stripper.setEndPage(page);
                                 String text=stripper.getText(pdf);
                                 for (int start=0; start<text.length(); start+=6000) {
                                     var chunk=text.substring(start,Math.min(text.length(),start+6000));
                                     if (chunk.isBlank()) continue;
-                                    var part=new Result();
-                                    check(Map.of("type","text","text",chunk),part,reasons);
-                                    if (part.flagged || part.borderline) {
-                                        if (!flagged.contains(page)) flagged.add(page);
-                                        if (snippet==null) snippet=chunk.substring(0,Math.min(300,chunk.length()));
+                                    batch.add(new PageText(page, chunk));
+                                    if (batch.size() == TEXT_BATCH_SIZE) {
+                                        stage = "PDF text starting on page " + batch.getFirst().page();
+                                        snippet = checkPageText(batch, result, reasons, flagged, snippet);
+                                        batch.clear();
                                     }
-                                    result.merge(part);
                                 }
+                            }
+                            if (!batch.isEmpty()) {
+                                stage = "PDF text starting on page " + batch.getFirst().page();
+                                snippet = checkPageText(batch, result, reasons, flagged, snippet);
                             }
                         }
                     }
                 } finally { Files.deleteIfExists(file); }
             }
-            boolean hint = Boolean.TRUE.equals(job.get("asset_hint")) || json.readTree((String)job.get("signals")).findValues("clientFlagHint").stream().anyMatch(node -> node.asBoolean());
+            stage = "client scan results";
+            boolean hint = requiresClientReview(json.readTree((String) job.get("signals")), pages);
             if (hint) reasons.add("Client scan requires review");
             if (!Boolean.TRUE.equals(job.get("trusted"))) reasons.add("First-time or unverified uploader");
             String status=result.flagged ? "QUARANTINED" : result.borderline || hint || !Boolean.TRUE.equals(job.get("trusted")) ? "PENDING_REVIEW" : "APPROVED";
             audit.finish(id,revision,status,json.writeValueAsString(pages),json.writeValueAsString(flagged),json.writeValueAsString(reasons),snippet);
         } catch (Exception ex) {
-            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
-            reasons.add("Scanner unavailable or scan incomplete");
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            reasons.add(ex instanceof ScannerHttpFailure failure
+                ? "Scan incomplete during " + stage + " (moderation service HTTP " + failure.status + (failure.status == 429 ? ", retries exhausted)" : ")")
+                : "Scan incomplete during " + stage);
             audit.finish(id,revision,result.flagged?"QUARANTINED":"PENDING_REVIEW",json.writeValueAsString(pages),json.writeValueAsString(flagged),json.writeValueAsString(reasons),snippet);
         }
+    }
+
+    private void download(HttpRequest request, Path file) throws IOException, InterruptedException {
+        for (int attempt = 0; ; attempt++) {
+            int status;
+            try {
+                status = http.send(request, HttpResponse.BodyHandlers.ofFile(file,
+                    StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)).statusCode();
+            } catch (IOException failure) {
+                if (attempt >= MAX_RETRIES) throw failure;
+                pauseBeforeRetry(Duration.ofSeconds(attempt + 1));
+                continue;
+            }
+            if (status == 200 && Files.size(file) <= 256L * 1024 * 1024) return;
+            if (status < 500 || attempt >= MAX_RETRIES) throw new IOException("Attachment unavailable");
+            pauseBeforeRetry(Duration.ofSeconds(attempt + 1));
+        }
+    }
+
+    // Only completed PDF image checks can resolve a borderline browser prediction.
+    static boolean requiresClientReview(tools.jackson.databind.JsonNode signals, List<Integer> checkedPages) {
+        for (var signal : signals) {
+            var score = signal.path("maxScore");
+            if (score.isNumber() && score.asDouble() > .70) return true;
+            if (!signal.path("clientFlagHint").asBoolean()) continue;
+            var samples = signal.path("sampledPages");
+            if (!score.isNumber() || score.asDouble() < .40
+                    || !samples.isArray() || samples.isEmpty()) return true;
+            for (var page : samples) {
+                if (!page.isInt() || !checkedPages.contains(page.asInt())) return true;
+            }
+        }
+        return false;
     }
 
     static List<Integer> samplePages(int count) {
@@ -199,18 +289,100 @@ class ContentModeration {
     }
 
     private void check(Map<String,?> input, Result result, Set<String> reasons) throws Exception {
-        if (++requests > 100) throw new IOException("Scan budget reached");
-        classify(input, result, reasons);
+        var rows = scanInputs(List.of(input));
+        applyResult(rows.get(0), result, reasons);
     }
 
-    private void classify(Map<String,?> input, Result result, Set<String> reasons) throws Exception {
+    private String checkPageText(List<PageText> batch, Result result, Set<String> reasons,
+                                 List<Integer> flagged, String snippet) throws Exception {
+        tools.jackson.databind.JsonNode rows;
+        try {
+            rows = scanInputs(batch.stream().map(PageText::text).toList());
+        } catch (ScannerHttpFailure failure) {
+            if (batch.size() == 1 || (failure.status != 400 && failure.status != 413)) throw failure;
+            int middle = batch.size() / 2;
+            snippet = checkPageText(batch.subList(0, middle), result, reasons, flagged, snippet);
+            return checkPageText(batch.subList(middle, batch.size()), result, reasons, flagged, snippet);
+        }
+        for (int i = 0; i < batch.size(); i++) {
+            var part = new Result();
+            applyResult(rows.get(i), part, reasons);
+            result.merge(part);
+            if (part.flagged || part.borderline) {
+                var chunk = batch.get(i);
+                if (!flagged.contains(chunk.page())) flagged.add(chunk.page());
+                if (snippet == null) snippet = chunk.text().substring(0, Math.min(300, chunk.text().length()));
+            }
+        }
+        return snippet;
+    }
+
+    private tools.jackson.databind.JsonNode scanInputs(List<?> inputs) throws Exception {
+        return classifyInputs(inputs, true);
+    }
+
+    private void classifyText(List<String> fields, Result result, Set<String> reasons) throws Exception {
+        var inputs = fields.stream().filter(field -> !field.isBlank()).toList();
+        for (var row : classifyInputs(inputs, false)) applyResult(row, result, reasons);
+    }
+
+    private tools.jackson.databind.JsonNode classifyInputs(List<?> inputs, boolean background) throws Exception {
         var request=HttpRequest.newBuilder(endpoint)
             .timeout(Duration.ofSeconds(30)).header("Authorization","Bearer "+key).header("Content-Type","application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("model","omni-moderation-latest","input",List.of(input))))).build();
-        var response=http.send(request,HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode()!=200) throw new IOException("Moderation unavailable");
-        var row=json.readTree(response.body()).path("results").path(0);
-        if (!row.path("flagged").isBoolean()) throw new IOException("Invalid moderation result");
+            .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("model","omni-moderation-latest","input",inputs)))).build();
+        for (int attempt = 0; ; attempt++) {
+            if (background && ++requests > MAX_SCAN_REQUESTS) throw new IOException("Scan budget reached");
+            long delaySeconds = attempt + 1;
+            try {
+                var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                int status = response.statusCode();
+                if (status == 200) {
+                    var rows = json.readTree(response.body()).path("results");
+                    if (!rows.isArray() || rows.size() != inputs.size()) throw new IOException("Incomplete moderation result");
+                    for (var row : rows) {
+                        if (!row.path("flagged").isBoolean() || !row.path("categories").path("sexual").isBoolean()
+                                || !row.path("category_scores").path("sexual").isNumber()) {
+                            throw new IOException("Invalid moderation result");
+                        }
+                    }
+                    return rows;
+                }
+                if (!background || (status != 429 && status < 500)) throw new ScannerHttpFailure(status);
+                if (status == 429) {
+                    if (attempt >= RATE_LIMIT_DELAYS.length) throw new ScannerHttpFailure(status);
+                    delaySeconds = RATE_LIMIT_DELAYS[attempt];
+                } else if (attempt >= MAX_RETRIES) {
+                    throw new ScannerHttpFailure(status);
+                }
+                long retryAfter = response.headers().firstValue("Retry-After")
+                    .map(ContentModeration::retryAfterSeconds).orElse(0L);
+                delaySeconds = Math.max(delaySeconds, retryAfter);
+                if (delaySeconds > 120) throw new ScannerHttpFailure(status);
+            } catch (IOException failure) {
+                if (failure instanceof ScannerHttpFailure || !background || attempt >= MAX_RETRIES) throw failure;
+            }
+            pauseBeforeRetry(Duration.ofSeconds(delaySeconds));
+        }
+    }
+
+    static long retryAfterSeconds(String header) {
+        try {
+            return Long.parseLong(header.trim());
+        } catch (NumberFormatException ignored) {
+            try {
+                var target = ZonedDateTime.parse(header, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME);
+                return Math.max(0, Duration.between(Instant.now(), target.toInstant()).toSeconds() + 1);
+            } catch (java.time.format.DateTimeParseException invalid) {
+                return 0;
+            }
+        }
+    }
+
+    void pauseBeforeRetry(Duration duration) throws InterruptedException {
+        Thread.sleep(duration);
+    }
+
+    private void applyResult(tools.jackson.databind.JsonNode row, Result result, Set<String> reasons) {
         result.flagged |= row.path("flagged").asBoolean();
         for (String category : List.of("sexual","sexual/minors")) {
             if (row.path("categories").path(category).asBoolean() || row.path("category_scores").path(category).asDouble()>=.40) {

@@ -100,12 +100,20 @@ class MarketplaceController {
                                    @RequestParam(defaultValue = "") @Size(max = 120) String title,
                                    @RequestParam(required = false) Listing.Scope scope,
                                    @RequestParam(defaultValue = "0") @Min(0) @Max(100000) int page) {
-        return marketplace.minePage(principal, drafts, page, title, scope).stream().map(ListingResponse::from).toList();
+        return marketplace.minePage(principal, drafts, page, title, scope);
     }
 
     @GetMapping("/listings/{id}")
     ListingResponse owned(Principal principal, @PathVariable UUID id) {
         return ListingResponse.from(marketplace.myListing(id, principal));
+    }
+
+    record UploadText(@NotBlank @Size(max=120) String title, @NotNull @Size(max=2000) String description) {}
+
+    @PostMapping("/listings/check-text")
+    ResponseEntity<Void> checkText(Principal principal, @Valid @RequestBody UploadText input) {
+        marketplace.validateUploadText(principal, input.title(), input.description());
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/listings")
