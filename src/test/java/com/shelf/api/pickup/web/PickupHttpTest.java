@@ -80,10 +80,12 @@ class PickupHttpTest extends HttpTestSupport {
         assertThat(outsider.browser().get("/listings/" + ownNote + "/attachment").statusCode()).isEqualTo(404);
         assertThat(buyer.browser().get("/moderation/queue").statusCode()).isEqualTo(403);
         assertThat(outsider.browser().post("/pickup", Map.of("listingId", goods)).statusCode()).isEqualTo(404);
+        db.sql("update listings.listing set pickup_location = 'Library gate', pickup_place_id = 'ChIJgate' where id = :id").param("id", goods).update();
         var pickup = buyer.browser().post("/pickup", Map.of("listingId", goods));
         assertThat(pickup.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(pickup.body()).get("pickupLocation").asText()).isEqualTo("Library gate");
         var id = JSON.readTree(pickup.body()).get("id").asText();
-        assertThat(buyer.browser().get("/pickup?peer=" + seller.id()).body()).contains(id);
+        assertThat(buyer.browser().get("/pickup?peer=" + seller.id()).body()).contains(id, "Library gate", "ChIJgate");
         assertThat(buyer.browser().get("/pickup?peer=" + outsider.id()).body()).isEqualTo("[]");
         assertThat(outsider.browser().get("/pickup?peer=" + seller.id()).body()).isEqualTo("[]");
         assertThat(buyer.browser().post("/pickup/" + id, Map.of("status", "COLLECTED")).statusCode()).isEqualTo(409);

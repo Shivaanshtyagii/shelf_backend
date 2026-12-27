@@ -47,7 +47,7 @@ public class NoteCommunityService {
         var related = repository.related(row);
         var summary = ratings.summary("listing",id,viewer);
         author.putAll(ratings.authorSummary(row.ownerId()));
-        return Map.of("myReview", summary.myReview(), "file",file,"activity",repository.activity(id),"note",ListingResponse.from(row),"author",author,"owned",row.ownerId().equals(viewer),
+        return Map.of("myReview", summary.myReview(), "file",file,"activity",repository.activity(id, viewer),"note",ListingResponse.from(row),"author",author,"owned",row.ownerId().equals(viewer),
             "signedIn",viewer!=null,"related",related,
             "distribution",summary.distribution(),"reviews",summary.reviews());
     }

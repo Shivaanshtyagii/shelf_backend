@@ -13,7 +13,9 @@ import java.util.UUID;
 @Repository
 public class PickupRepository {
     private static final String DETAILS = """
-            id, listing_id, listing_title, institution_id, buyer_id, seller_id, status, meeting_location, meeting_time, created_at
+            id, listing_id, listing_title, institution_id, buyer_id, seller_id, status, meeting_location, meeting_time, created_at,
+            (select l.pickup_location from listings.listing l where l.id = listing_id) as pickup_location,
+            (select l.pickup_place_id from listings.listing l where l.id = listing_id) as pickup_place_id
             """;
     private final JdbcClient db;
 

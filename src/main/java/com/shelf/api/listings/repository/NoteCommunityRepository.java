@@ -108,8 +108,13 @@ public class NoteCommunityRepository {
             """,row.ownerId(), row.scope().name(), row.institutionId(), row.id());
     }
 
-    public Map<String, Object> activity(UUID id) {
-        return db.queryForMap("select coalesce(max(views),0) views,coalesce(max(downloads),0) downloads from listings.note_activity where listing=?",id);
+    public Map<String, Object> activity(UUID id, UUID viewer) {
+        return db.queryForMap("""
+            select coalesce(max(views),0) views, coalesce(max(downloads),0) downloads,
+              (select count(*) from listings.note_like where listing=?) likes,
+              exists(select 1 from listings.note_like where listing=? and member=?) liked
+            from listings.note_activity where listing=?
+            """, id, id, viewer, id);
     }
 
     public void recordDownload(UUID id) {
@@ -117,7 +122,7 @@ public class NoteCommunityRepository {
     }
 
     public List<Map<String, Object>> saved(UUID member, int offset) {
-        return queries.sql("select l.id, l.title " + VISIBLE_BOOKMARKS + """
+        return queries.sql("select l.id, l.title, l.scope, l.published_at " + VISIBLE_BOOKMARKS + """
             order by b.created_at desc, l.id limit 50 offset :offset
             """).param("member", member).param("offset", offset).query().listOfRows();
     }
