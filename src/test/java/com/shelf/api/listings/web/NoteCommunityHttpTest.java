@@ -62,8 +62,20 @@ class NoteCommunityHttpTest extends HttpTestSupport {
         var publicMetrics = JSON.readTree(guest.get(search).body()).at("/items/0/metrics");
         assertThat(publicMetrics.get("liked").asBoolean()).isFalse();
         assertThat(publicMetrics.get("likes").asInt()).isEqualTo(1);
+        assertActivity(reader.browser(), path, 1, true);
+        assertActivity(author.browser(), path, 1, false);
+        assertActivity(guest, path, 1, false);
         reader.browser().put(path + "/like?enabled=false", Map.of());
         assertThat(JSON.readTree(guest.get(search).body()).at("/items/0/metrics/likes").asInt()).isZero();
+        assertActivity(reader.browser(), path, 0, false);
+    }
+
+    private void assertActivity(Browser viewer, String path, int likes, boolean liked) throws Exception {
+        var activity = JSON.readTree(viewer.get(path).body()).get("activity");
+        assertThat(activity.get("likes").asInt()).isEqualTo(likes);
+        assertThat(activity.get("liked").asBoolean()).isEqualTo(liked);
+        assertThat(activity.has("views")).isTrue();
+        assertThat(activity.has("downloads")).isTrue();
     }
 
     @Test
@@ -77,7 +89,7 @@ class NoteCommunityHttpTest extends HttpTestSupport {
         assertThat(reader.browser().put(path + "/follow?enabled=true", Map.of()).statusCode()).isEqualTo(200);
         assertThat(reader.browser().put(path + "/rating", Map.of("stars", 4, "body", "Helpful")).statusCode()).isEqualTo(200);
         assertThat(reader.browser().put(path + "/bookmark?enabled=true", Map.of()).statusCode()).isEqualTo(200);
-        assertThat(reader.browser().get("/saved-notes").body()).contains(id.toString());
+        assertThat(reader.browser().get("/saved-notes").body()).contains(id.toString(), "\"scope\":\"CAMPUS_MATERIALS\"");
         assertThat(outsider.browser().get("/saved-notes").body()).doesNotContain(id.toString());
         assertThat(reader.browser().put(path + "/rating", Map.of("stars", 5, "body", "Helpful update")).statusCode()).isEqualTo(200);
         assertThat(author.browser().put(path + "/rating", Map.of("stars", 5, "body", "Mine")).statusCode()).isEqualTo(400);

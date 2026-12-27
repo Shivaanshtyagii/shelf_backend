@@ -28,8 +28,10 @@ public class ModerationRepository {
 
     public List<ModerationReport> pendingReports() {
         return db.sql("""
-                select id, listing_id, reporter_id, reason, status, response, created_at
-                from moderation.report where status = 'PENDING' order by created_at limit 100
+                select r.id, r.listing_id, r.reporter_id, r.reason, r.status, r.response, r.created_at,
+                    l.title as listing_title, l.scope as listing_scope
+                from moderation.report r left join listings.listing l on l.id = r.listing_id
+                where r.status = 'PENDING' order by r.created_at limit 100
                 """).query(ModerationReport.class).list();
     }
 
@@ -70,8 +72,10 @@ public class ModerationRepository {
 
     public List<ModerationReport> reportsBy(UUID member) {
         return db.sql("""
-                select id, listing_id, reporter_id, reason, status, response, created_at from moderation.report
-                where reporter_id = :member order by created_at desc limit 100
+                select r.id, r.listing_id, r.reporter_id, r.reason, r.status, r.response, r.created_at,
+                    l.title as listing_title, l.scope as listing_scope
+                from moderation.report r left join listings.listing l on l.id = r.listing_id
+                where r.reporter_id = :member order by r.created_at desc limit 100
                 """).param("member", member).query(ModerationReport.class).list();
     }
 
